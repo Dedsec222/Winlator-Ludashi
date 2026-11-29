@@ -21,6 +21,13 @@ jobs:
           glslangValidator --version
           spirv-val --version
 
+      - name: Install Rust Android ARM64 target
+        run: |
+          rustup target add aarch64-linux-android
+          rustup target list --installed
+          cargo --version
+          rustc --version
+
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
