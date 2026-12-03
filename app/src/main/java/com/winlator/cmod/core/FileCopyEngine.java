@@ -19,7 +19,12 @@ final class FileCopyEngine {
 
     static long copyStream(InputStream in, OutputStream out) throws IOException {
         if (in == null) throw new IOException("Source stream unavailable");
-        byte[] buffer = new byte[BUFFER_SIZE];
+        return copyStream(in, out, new byte[BUFFER_SIZE]);
+    }
+
+    static long copyStream(InputStream in, OutputStream out, byte[] buffer) throws IOException {
+        if (in == null || buffer == null || buffer.length == 0)
+            throw new IOException("Source or copy buffer unavailable");
         long total = 0;
         while (true) {
             int n = in.read(buffer);

@@ -223,27 +223,35 @@ public class FileManagerController {
         );
     }
 
+    private static final class DirectoryEntry {
+        final File file;
+        final String name;
+        final int category;
+        DirectoryEntry(File file, boolean directory, boolean executable) {
+            this.file = file;
+            this.name = file.getName();
+            this.category = directory ? 0 : executable ? 1 : 2;
+        }
+    }
+
     private List<FileEntryUiModel> buildEntries(File dir) {
         File[] files = dir.listFiles();
-        List<File> fileList = new ArrayList<>();
-        if (files != null) fileList.addAll(Arrays.asList(files));
+        List<DirectoryEntry> fileList = new ArrayList<>(files == null ? 0 : files.length);
+        if (files != null) {
+            for (File file : files) fileList.add(new DirectoryEntry(file, file.isDirectory(), isExecutable(file)));
+        }
 
-        Collections.sort(fileList, (f1, f2) -> {
-            if (f1.isDirectory() && !f2.isDirectory()) return -1;
-            if (!f1.isDirectory() && f2.isDirectory()) return 1;
-            if (!f1.isDirectory() && !f2.isDirectory()) {
-                boolean isExe1 = isExecutable(f1);
-                boolean isExe2 = isExecutable(f2);
-                if (isExe1 && !isExe2) return -1;
-                if (!isExe1 && isExe2) return 1;
-            }
-            return f1.getName().compareToIgnoreCase(f2.getName());
+        // Read filesystem metadata once, not repeatedly inside the sort comparator.
+        Collections.sort(fileList, (a, b) -> {
+            int byType = Integer.compare(a.category, b.category);
+            return byType != 0 ? byType : a.name.compareToIgnoreCase(b.name);
         });
 
-        List<FileEntryUiModel> result = new ArrayList<>();
-        for (File file : fileList) {
-            boolean isDir = file.isDirectory();
-            boolean executable = !isDir && isExecutable(file);
+        List<FileEntryUiModel> result = new ArrayList<>(fileList.size());
+        for (DirectoryEntry entry : fileList) {
+            File file = entry.file;
+            boolean isDir = entry.category == 0;
+            boolean executable = entry.category == 1;
             FileManagerIcon icon;
             String iconCachePath = null;
             if (isDir) {
@@ -886,10 +894,10 @@ public class FileManagerController {
         if (src.isDirectory()) {
             if (!dst.exists() && !dst.mkdirs()) throw new IOException("Failed to create dir: " + dst.getName());
             String[] children = src.list();
-            if (children != null) {
-                for (String child : children) {
-                    copyRecursiveWithProgress(new File(src, child), new File(dst, child), totalBytes, copiedBytes);
-                }
+            if (children == null) throw new IOException("Cannot enumerate " + src);
+            for (String child : children) {
+                if (isOperationCancelled) break;
+                copyRecursiveWithProgress(new File(src, child), new File(dst, child), totalBytes, copiedBytes);
             }
         } else {
             copyFileSafe(src, dst, totalBytes, copiedBytes);
@@ -902,7 +910,7 @@ public class FileManagerController {
         try {
             in = new FileInputStream(source);
             out = new FileOutputStream(dest);
-            byte[] buffer = new byte[8192];
+            byte[] buffer = new byte[256 * 1024];
             int len;
             long oneMb = 1024 * 1024;
 
@@ -915,6 +923,8 @@ public class FileManagerController {
             }
             out.flush();
             out.getFD().sync();
+            if (!isOperationCancelled && source.length() != dest.length())
+                throw new IOException("Incomplete file transfer: " + source.getName());
         } finally {
             if (in != null) in.close();
             if (out != null) out.close();

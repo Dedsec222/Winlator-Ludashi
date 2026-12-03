@@ -25,8 +25,11 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ExecutorService;
 
 public class ContainerManager {
+    // Serialize disk-heavy mutations instead of leaking an executor per request.
+    private static final ExecutorService DISK_EXECUTOR = Executors.newSingleThreadExecutor();
     private final ArrayList<Container> containers = new ArrayList<>();
     private int maxContainerId = 0;
     private final File homeDir;
@@ -111,24 +114,24 @@ public class ContainerManager {
     }
 
     public void createContainerAsync(final JSONObject data, ContentsManager contentsManager, Callback<Container> callback) {
-        final Handler handler = new Handler();
-        Executors.newSingleThreadExecutor().execute(() -> {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        DISK_EXECUTOR.execute(() -> {
             final Container container = createContainer(data, contentsManager);
             handler.post(() -> callback.call(container));
         });
     }
 
     public void duplicateContainerAsync(Container container, Runnable callback) {
-        final Handler handler = new Handler();
-        Executors.newSingleThreadExecutor().execute(() -> {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        DISK_EXECUTOR.execute(() -> {
             duplicateContainer(container);
             handler.post(callback);
         });
     }
 
     public void removeContainerAsync(Container container, Runnable callback) {
-        final Handler handler = new Handler();
-        Executors.newSingleThreadExecutor().execute(() -> {
+        final Handler handler = new Handler(Looper.getMainLooper());
+        DISK_EXECUTOR.execute(() -> {
             removeContainer(container);
             handler.post(callback);
         });
@@ -226,8 +229,8 @@ public class ContainerManager {
         for (Container container : containers) {
             File desktopDir = container.getDesktopDir();
             ArrayList<File> files = new ArrayList<>();
-            if (desktopDir.exists())
-                files.addAll(Arrays.asList(desktopDir.listFiles()));
+            File[] desktopFiles = desktopDir.listFiles();
+            if (desktopFiles != null) files.addAll(Arrays.asList(desktopFiles));
             if (files != null) {
                 for (File file : files) {
                     String fileName = file.getName();
@@ -279,7 +282,8 @@ public class ContainerManager {
                 dstFile = onExtractFileListener.onExtractFile(dstFile, 0);
                 if (dstFile == null) continue;
             }
-            FileUtils.copy(file, dstFile);
+            if (!FileUtils.copy(file, dstFile))
+                throw new JSONException("Failed to copy Wine DLL: " + file.getName());
         }
     }
 
@@ -287,11 +291,19 @@ public class ContainerManager {
         WineInfo wineInfo = WineInfo.fromIdentifier(context, contentsManager, wineVersion);
         if (wineInfo.path == null || wineInfo.path.isEmpty()) return false;
         String containerPattern = wineVersion + "_container_pattern.tzst";
-        boolean result = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, containerPattern, containerDir, onExtractFileListener);
-
-        if (!result) {
+        // Fall back only if the asset is absent, not after a partially failed extraction.
+        boolean bundled;
+        try (java.io.InputStream ignored = context.getAssets().open(containerPattern)) {
+            bundled = true;
+        } catch (java.io.IOException missingAsset) {
+            bundled = false;
+        }
+        boolean result;
+        if (bundled) {
+            result = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context, containerPattern, containerDir, onExtractFileListener);
+        } else {
             File containerPatternFile = new File(wineInfo.path + "/prefixPack.txz");
-            result = TarCompressorUtils.extract(TarCompressorUtils.Type.XZ, containerPatternFile, containerDir);
+            result = TarCompressorUtils.extract(TarCompressorUtils.Type.XZ, containerPatternFile, containerDir, onExtractFileListener);
         }
 
         if (result) {

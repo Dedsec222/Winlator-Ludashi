@@ -231,6 +231,7 @@ public abstract class TarCompressorUtils {
         if (source == null) return false;
         try (InputStream inStream = getCompressorInputStream(type, source);
              ArchiveInputStream tar = new TarArchiveInputStream(inStream)) {
+            byte[] copyBuffer = new byte[FileCopyEngine.BUFFER_SIZE];
             TarArchiveEntry entry;
             while ((entry = (TarArchiveEntry)tar.getNextEntry()) != null) {
                 if (!tar.canReadEntryData(entry)) continue;
@@ -249,8 +250,9 @@ public abstract class TarCompressorUtils {
                         FileUtils.symlink(entry.getLinkName(), file.getAbsolutePath());
                     }
                     else {
-                        try (BufferedOutputStream outStream = new BufferedOutputStream(new FileOutputStream(file), StreamUtils.BUFFER_SIZE)) {
-                            if (!StreamUtils.copy(tar, outStream)) return false;
+                        try (OutputStream outStream = new FileOutputStream(file)) {
+                            if (FileCopyEngine.copyStream(tar, outStream, copyBuffer) != entry.getSize())
+                                throw new IOException("Incomplete archive entry: " + entry.getName());
                         }
                     }
                 }
