@@ -55,6 +55,15 @@
         android:orientation="horizontal">
 
         <Button
+            android:id="@+id/BTExportAlienDarner"
+            style="@style/ButtonNeutral"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="Export ALIEN Darner"
+            android:visibility="gone" />
+
+        <Button
             android:id="@+id/BTInstallContent"
             style="@style/ButtonNeutral"
             android:layout_width="0dp"

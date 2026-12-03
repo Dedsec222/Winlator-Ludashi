@@ -53,6 +53,7 @@ import java.util.List;
 import java.util.concurrent.Executors;
 
 public class ContentsFragment extends Fragment {
+    private static final int EXPORT_ALIEN_DARNER = 7341;
     private RecyclerView recyclerView;
     private View emptyText;
     private ContentsManager manager;
@@ -137,6 +138,18 @@ public class ContentsFragment extends Fragment {
 
         emptyText = layout.findViewById(R.id.TVEmptyText);
 
+        View exportAlien = layout.findViewById(R.id.BTExportAlienDarner);
+        if (com.winlator.cmod.core.AlienBundledComponents.hasAsset(requireContext(), "alien/darner.exe")) {
+            exportAlien.setVisibility(View.VISIBLE);
+            exportAlien.setOnClickListener(v -> {
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("application/octet-stream");
+                intent.putExtra(Intent.EXTRA_TITLE, "alien-darner.exe");
+                startActivityForResult(intent, EXPORT_ALIEN_DARNER);
+            });
+        }
+
         View btInstallContent = layout.findViewById(R.id.BTInstallContent);
         btInstallContent.setOnClickListener(v -> {
             ContentDialog.confirm(getContext(), getString(R.string.do_you_want_to_install_content) + " " + getString(R.string.pls_make_sure_content_trustworthy) + " "
@@ -189,6 +202,21 @@ public class ContentsFragment extends Fragment {
 
     @Override
     public void onActivityResult(int requestCode, int resultCode, @Nullable Intent data) {
+        if (requestCode == EXPORT_ALIEN_DARNER) {
+            if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return;
+            final Uri uri = data.getData();
+            final Activity activity = requireActivity();
+            final Context appContext = requireContext().getApplicationContext();
+            new Thread(() -> {
+                boolean ok = com.winlator.cmod.core.AlienBundledComponents.exportDarner(appContext, uri);
+                activity.runOnUiThread(() -> {
+                    if (isAdded()) ContentDialog.alert(requireContext(), ok
+                            ? "ALIEN Darner exported. Place it beside the existing Darner runtime and create a shortcut to alien-darner.exe."
+                            : "ALIEN Darner export failed. Remove any incomplete output before retrying.", null);
+                });
+            }, "alien-darner-export").start();
+            return;
+        }
         if (requestCode == MainActivity.OPEN_FILE_REQUEST_CODE && resultCode == Activity.RESULT_OK) {
             final Uri selectedFile = data != null ? data.getData() : null;
             if (selectedFile == null) {

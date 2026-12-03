@@ -228,7 +228,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
                     surface,
                     xServer.screenInfo.width, xServer.screenInfo.height,
                     driverPath, driverLibraryName, nativeLibDir, validationEnabled,
-                    getContext().getCacheDir().getAbsolutePath());
+                    getContext().getDir("alien-renderer-cache", android.content.Context.MODE_PRIVATE).getAbsolutePath());
 
                 if (nativeHandle != 0) {
                     nativeSetPresentMode(nativeHandle, pendingPresentMode);

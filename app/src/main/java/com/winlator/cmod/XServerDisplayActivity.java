@@ -3640,7 +3640,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 alienVars.putAll(shortcut.getExtra("envVars"));
                 alienVars.putAll(envVars);
                 if ("1".equals(alienVars.get("ALIEN_GTA6_COMPAT"))
-                        && "darner.exe".equalsIgnoreCase(filename)) {
+                        && ("darner.exe".equalsIgnoreCase(filename) || "alien-darner.exe".equalsIgnoreCase(filename))) {
                     android.app.ActivityManager manager = (android.app.ActivityManager)
                             getSystemService(android.content.Context.ACTIVITY_SERVICE);
                     android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();

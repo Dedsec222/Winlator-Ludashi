@@ -43,6 +43,8 @@ public final class AlienGta6Profile {
         defaults.put("DARNER_PIPELINE_WAIT_ALL", "1");
         defaults.put("DARNER_PIPELINE_COMPUTE_WAIT", "1");
         defaults.put("DARNER_ROOT_CACHE", "1");
+        defaults.put("DARNER_COMPILE_MEMORY", "1");
+        defaults.put("DARNER_MEMORY_FLOOR_MB", "2048");
         StringBuilder result = new StringBuilder(args);
         defaults.forEach((key, value) -> {
             if (!args.contains(key + "=")) result.append(" --set ").append(key).append('=').append(value);

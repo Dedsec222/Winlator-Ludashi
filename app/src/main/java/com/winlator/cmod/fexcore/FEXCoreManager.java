@@ -20,6 +20,8 @@ public abstract class FEXCoreManager {
     public static void loadFEXCoreVersion(Context context, ContentsManager contentsManager, Spinner spinner, String fexcoreVersion) {
         String[] originalItems = context.getResources().getStringArray(R.array.fexcore_version_entries);
         List<String> itemList = new ArrayList<>(Arrays.asList(originalItems));
+        if (com.winlator.cmod.core.AlienBundledComponents.hasAsset(context, "alien/fex/libarm64ecfex.dll"))
+            itemList.add(com.winlator.cmod.core.AlienBundledComponents.FEX_VERSION);
         for (ContentProfile profile : contentsManager.getInstalledProfiles(ContentProfile.ContentType.CONTENT_TYPE_FEXCORE)) {
             String entryName = ContentsManager.getEntryName(profile);
             int firstDashIndex = entryName.indexOf('-');

@@ -161,7 +161,7 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
         displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
         handle = nativeCreate(inputProxy.screenInfo.width, inputProxy.screenInfo.height, validationEnabled,
                 driverPath, libraryName, nativeLibDir, presentMode, swapRB, this.backend, displayXFlags,
-                context.getCacheDir().getAbsolutePath());
+                context.getDir("alien-renderer-cache", android.content.Context.MODE_PRIVATE).getAbsolutePath());
         setRawInputEnabled(!inputProxy.isRelativeMouseMovement());
         nativeWindowListener(handle, this);
         inputProxy.setXServerView(this);

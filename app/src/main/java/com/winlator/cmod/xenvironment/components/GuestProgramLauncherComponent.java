@@ -194,7 +194,21 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
                 && (!"2611-unixlibs".equals(container.getExtra("fexcoreBundledRevision"))
                 || !new File(unixlibDir, "libarm64ecfex.so").isFile()
                 || !new File(unixlibDir, "libwow64fex.so").isFile());
-        if (!fexcoreVersion.equals(container.getExtra("fexcoreVersion")) || fexcoreFilesMissing || bundledUnixlibsMissing) {
+        if (com.winlator.cmod.core.AlienBundledComponents.FEX_VERSION.equals(fexcoreVersion)) {
+            // Use the bundled Android Unix-side support, then install the matching opt-in PE files.
+            if (!new File(unixlibDir, "libarm64ecfex.so").isFile()
+                    || !new File(unixlibDir, "libwow64fex.so").isFile()) {
+                if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, context,
+                        "fexcore/fexcore-2611.tzst", rootDir))
+                    throw new IllegalStateException("Cannot install FEX Android Unix support");
+            }
+            if (!new File(unixlibDir, "libarm64ecfex.so").isFile()
+                    || !new File(unixlibDir, "libwow64fex.so").isFile()
+                    || !com.winlator.cmod.core.AlienBundledComponents.installFex(context, system32dir))
+                throw new IllegalStateException("ALIEN FEX installation incomplete");
+            container.putExtra("fexcoreVersion", fexcoreVersion);
+            containerDataChanged = true;
+        } else if (!fexcoreVersion.equals(container.getExtra("fexcoreVersion")) || fexcoreFilesMissing || bundledUnixlibsMissing) {
             if (fexcoreFilesMissing) {
                 Log.w("GuestProgramLauncherComponent",
                         "FEXCore files are missing or incomplete; reapplying " + fexcoreVersion);
@@ -225,12 +239,19 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     @Override
     public void start() {
         synchronized (lock) {
-            if (wineInfo.isArm64EC())
-                extractEmulatorsDlls();
-            else
-                extractBox64Files();
-            checkDependencies();
-            pid = execGuestProgram();
+            try {
+                if (wineInfo.isArm64EC())
+                    extractEmulatorsDlls();
+                else
+                    extractBox64Files();
+                if (envVars != null && "1".equals(envVars.get("ALIEN_DEPENDENCY_TRACE")))
+                    checkDependencies();
+                pid = execGuestProgram();
+            } catch (IllegalStateException error) {
+                Log.e("GuestProgramLauncherComponent", "Runtime setup failed", error);
+                pid = -1;
+                if (terminationCallback != null) terminationCallback.call(-1);
+            }
         }
     }
 

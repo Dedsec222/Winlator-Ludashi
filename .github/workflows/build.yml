@@ -11,6 +11,7 @@ on:
     branches:
       - "5.0"
       - "feature/actions-updater"
+      - "alien-ludashi-integration"
 
 permissions:
   contents: read
@@ -122,7 +123,7 @@ jobs:
         if: github.ref_name == 'alien-ludashi-integration'
         env:
           GH_TOKEN: ${{ github.token }}
-          ALIEN_TURNIP_RUN: ${{ inputs.alien_turnip_run }}
+          ALIEN_TURNIP_RUN: ${{ inputs.alien_turnip_run || '47092373122' }}
         run: bash .github/scripts/alien-stage-apk.sh
 
       - name: Restore the existing release signing identity
@@ -222,6 +223,24 @@ jobs:
       - name: Verify native Steam library is packaged
         run: |
           python3 -c 'import zipfile; z = zipfile.ZipFile("app/build/outputs/apk/release/app-release.apk"); assert not any(n.lower().endswith((".p12", ".pfx", ".jks", ".keystore")) or n.rsplit("/", 1)[-1].lower() == "password.txt" for n in z.namelist()), "Signing files must not be packaged"; assert "lib/arm64-v8a/libludashisteam.so" in z.namelist(); assert b"libludashisteam.so" not in z.read("lib/arm64-v8a/libwinlator.so"), "Steam must not be a dependency of the emulator core"'
+
+      - name: Verify ALIEN runtime assets inside APK
+        if: github.ref_name == 'alien-ludashi-integration'
+        run: |
+          python3 - <<'PY'
+          import zipfile, hashlib, pathlib
+          names=["alien/wine-runtime.wcp.xz","alien/darner.exe","alien/fex/libarm64ecfex.dll","alien/fex/libwow64fex.dll","alien/fex/FEXOfflineCompiler64.exe","alien/fex/FEXOfflineCompiler32.exe","graphics_driver/adrenotools-alien-gen8-1.tzst"]
+          with zipfile.ZipFile("app/build/outputs/apk/release/app-release.apk") as z:
+              for name in names:
+                  h=hashlib.sha256()
+                  with z.open("assets/"+name) as f:
+                      for b in iter(lambda:f.read(1024*1024),b""): h.update(b)
+                  src=hashlib.sha256()
+                  with pathlib.Path("app/src/main/assets",name).open("rb") as f:
+                      for b in iter(lambda:f.read(1024*1024),b""): src.update(b)
+                  assert h.digest()==src.digest(), name
+          print("All seven ALIEN assets verified inside APK")
+          PY
 
       - name: Verify release identity and package
         run: |
