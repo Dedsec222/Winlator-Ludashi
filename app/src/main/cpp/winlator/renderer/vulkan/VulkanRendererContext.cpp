@@ -96,6 +96,8 @@ VulkanRendererContext::~VulkanRendererContext() {
 #ifdef LUDASHI_NATIVE_X11
     if (nativeGpuQueries != VK_NULL_HANDLE) vk_.DestroyQueryPool(device, nativeGpuQueries, nullptr);
 #endif
+    if (rendererPipelineCache != VK_NULL_HANDLE && vk_.DestroyPipelineCache)
+        vk_.DestroyPipelineCache(device, rendererPipelineCache, nullptr);
     vk_.DestroyDevice(device, nullptr);
     vk_.DestroySurfaceKHR(instance, surface, nullptr);
     if (validationMessenger != VK_NULL_HANDLE) {
@@ -171,6 +173,8 @@ void VulkanRendererContext::loadDeviceDispatch() {
     LOAD_D2(DestroyPipelineLayout);
     LOAD_D2(CreateShaderModule);
     LOAD_D2(DestroyShaderModule);
+    LOAD_D2(CreatePipelineCache);
+    LOAD_D2(DestroyPipelineCache);
     LOAD_D2(CreateGraphicsPipelines);
     LOAD_D2(DestroyPipeline);
     LOAD_D2(CreateCommandPool);
@@ -482,10 +486,22 @@ void VulkanRendererContext::createLogicalDevice() {
     ci.enabledExtensionCount=(uint32_t)extList.size(); ci.ppEnabledExtensionNames=extList.data();
     ci.pEnabledFeatures = &enabledFeatures;
     ci.pNext = featureChain;
-    if (vk_.CreateDevice(physicalDevice,&ci,nullptr,&device)!=VK_SUCCESS) throw std::runtime_error("device");
+    const VkResult deviceResult = vk_.CreateDevice(physicalDevice,&ci,nullptr,&device);
+    if (deviceResult != VK_SUCCESS) {
+        RLOG_E("ALIEN renderer: vkCreateDevice failed: %d", (int)deviceResult);
+        throw std::runtime_error("device");
+    }
     vk_.GetDeviceProcAddr = (PFN_vkGetDeviceProcAddr)gipa(instance, "vkGetDeviceProcAddr");
     loadDeviceDispatch();
     vk_.GetDeviceQueue(device,graphicsQueueFamilyIndex,0,&graphicsQueue);
+    if (vk_.CreatePipelineCache && vk_.DestroyPipelineCache) {
+        VkPipelineCacheCreateInfo cacheInfo{};
+        cacheInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+        VkPipelineCache candidate = VK_NULL_HANDLE;
+        const VkResult result = vk_.CreatePipelineCache(device, &cacheInfo, nullptr, &candidate);
+        if (result == VK_SUCCESS) rendererPipelineCache = candidate;
+        else RLOG_E("ALIEN renderer: pipeline cache creation failed: %d", (int)result);
+    }
 
     vk_.GetPhysicalDeviceMemoryProperties(physicalDevice, &memProperties);
 
@@ -747,9 +763,12 @@ void VulkanRendererContext::createPipeline(bool blend, VkPipeline& out) {
     pi.stageCount=2; pi.pStages=stages; pi.pVertexInputState=&vi; pi.pInputAssemblyState=&ia;
     pi.pViewportState=&vp; pi.pRasterizationState=&rast; pi.pMultisampleState=&ms;
     pi.pColorBlendState=&cb; pi.pDynamicState=&ds; pi.layout=pipeLayout; pi.renderPass=renderPass; pi.subpass=0;
-    const VkResult pipelineResult = vk_.CreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&pi,nullptr,&out);
+    const VkResult pipelineResult = vk_.CreateGraphicsPipelines(device,rendererPipelineCache,1,&pi,nullptr,&out);
     vk_.DestroyShaderModule(device,frag,nullptr); vk_.DestroyShaderModule(device,vert,nullptr);
-    if (pipelineResult!=VK_SUCCESS) throw std::runtime_error("pipeline");
+    if (pipelineResult!=VK_SUCCESS) {
+        RLOG_E("ALIEN renderer: window pipeline failed: %d", (int)pipelineResult);
+        throw std::runtime_error("pipeline");
+    }
 }
 
 void VulkanRendererContext::createCursorPipeline() {  }
@@ -774,8 +793,12 @@ void VulkanRendererContext::createSgsrPipeline() {
     pi.stageCount=2; pi.pStages=stages; pi.pVertexInputState=&vi; pi.pInputAssemblyState=&ia;
     pi.pViewportState=&vp; pi.pRasterizationState=&rast; pi.pMultisampleState=&ms;
     pi.pColorBlendState=&cb; pi.pDynamicState=&ds; pi.layout=pipeLayout; pi.renderPass=renderPass; pi.subpass=0;
-    if (vk_.CreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&pi,nullptr,&sgsrPipeline)!=VK_SUCCESS) throw std::runtime_error("sgsr_pipeline");
+    const VkResult pipelineResult = vk_.CreateGraphicsPipelines(device,rendererPipelineCache,1,&pi,nullptr,&sgsrPipeline);
     vk_.DestroyShaderModule(device,frag,nullptr); vk_.DestroyShaderModule(device,vert,nullptr);
+    if (pipelineResult != VK_SUCCESS) {
+        RLOG_E("ALIEN renderer: sgsr pipeline failed: %d", (int)pipelineResult);
+        throw std::runtime_error("sgsr_pipeline");
+    }
     RLOG("createSgsrPipeline: done");
 }
 
@@ -799,8 +822,12 @@ void VulkanRendererContext::createFsr1Pipeline() {
     pi.stageCount=2; pi.pStages=stages; pi.pVertexInputState=&vi; pi.pInputAssemblyState=&ia;
     pi.pViewportState=&vp; pi.pRasterizationState=&rast; pi.pMultisampleState=&ms;
     pi.pColorBlendState=&cb; pi.pDynamicState=&ds; pi.layout=pipeLayout; pi.renderPass=renderPass; pi.subpass=0;
-    if (vk_.CreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&pi,nullptr,&fsr1Pipeline)!=VK_SUCCESS) throw std::runtime_error("fsr1_pipeline");
+    const VkResult pipelineResult = vk_.CreateGraphicsPipelines(device,rendererPipelineCache,1,&pi,nullptr,&fsr1Pipeline);
     vk_.DestroyShaderModule(device,frag,nullptr); vk_.DestroyShaderModule(device,vert,nullptr);
+    if (pipelineResult != VK_SUCCESS) {
+        RLOG_E("ALIEN renderer: fsr1 pipeline failed: %d", (int)pipelineResult);
+        throw std::runtime_error("fsr1_pipeline");
+    }
     RLOG("createFsr1Pipeline: done");
 }
 
@@ -824,8 +851,12 @@ void VulkanRendererContext::createStretchPipeline() {
     pi.stageCount=2; pi.pStages=stages; pi.pVertexInputState=&vi; pi.pInputAssemblyState=&ia;
     pi.pViewportState=&vp; pi.pRasterizationState=&rast; pi.pMultisampleState=&ms;
     pi.pColorBlendState=&cb; pi.pDynamicState=&ds; pi.layout=pipeLayout; pi.renderPass=renderPass; pi.subpass=0;
-    if (vk_.CreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&pi,nullptr,&stretchPipeline)!=VK_SUCCESS) throw std::runtime_error("stretch_pipeline");
+    const VkResult pipelineResult = vk_.CreateGraphicsPipelines(device,rendererPipelineCache,1,&pi,nullptr,&stretchPipeline);
     vk_.DestroyShaderModule(device,frag,nullptr); vk_.DestroyShaderModule(device,vert,nullptr);
+    if (pipelineResult != VK_SUCCESS) {
+        RLOG_E("ALIEN renderer: stretch pipeline failed: %d", (int)pipelineResult);
+        throw std::runtime_error("stretch_pipeline");
+    }
     RLOG("createStretchPipeline: done");
 }
 
@@ -850,8 +881,12 @@ void VulkanRendererContext::createPostFXPipeline() {
     pi.stageCount=2; pi.pStages=stages; pi.pVertexInputState=&vi; pi.pInputAssemblyState=&ia;
     pi.pViewportState=&vp; pi.pRasterizationState=&rast; pi.pMultisampleState=&ms;
     pi.pColorBlendState=&cb; pi.pDynamicState=&ds; pi.layout=pipeLayout; pi.renderPass=renderPass; pi.subpass=0;
-    if (vk_.CreateGraphicsPipelines(device,VK_NULL_HANDLE,1,&pi,nullptr,&postfxPipeline)!=VK_SUCCESS) throw std::runtime_error("postfx_pipeline");
+    const VkResult pipelineResult = vk_.CreateGraphicsPipelines(device,rendererPipelineCache,1,&pi,nullptr,&postfxPipeline);
     vk_.DestroyShaderModule(device,frag,nullptr); vk_.DestroyShaderModule(device,vert,nullptr);
+    if (pipelineResult != VK_SUCCESS) {
+        RLOG_E("ALIEN renderer: postfx pipeline failed: %d", (int)pipelineResult);
+        throw std::runtime_error("postfx_pipeline");
+    }
     RLOG("createPostFXPipeline: done");
 }
 

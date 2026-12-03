@@ -100,12 +100,17 @@ VkPipeline createOpaquePipeline(VulkanRendererContext* ctx) {
 
     VkPipeline pipeline = VK_NULL_HANDLE;
     VkResult result = ctx->vk_.CreateGraphicsPipelines(
-        ctx->device, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline);
+        ctx->device, ctx->rendererPipelineCache, 1, &pipelineInfo, nullptr, &pipeline);
 
     ctx->vk_.DestroyShaderModule(ctx->device, frag, nullptr);
     ctx->vk_.DestroyShaderModule(ctx->device, vert, nullptr);
 
-    return result == VK_SUCCESS ? pipeline : VK_NULL_HANDLE;
+    if (result != VK_SUCCESS) {
+        __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, "ALIEN renderer: opaque pipeline failed: %d", (int)result);
+        if (pipeline != VK_NULL_HANDLE) ctx->vk_.DestroyPipeline(ctx->device, pipeline, nullptr);
+        return VK_NULL_HANDLE;
+    }
+    return pipeline;
 }
 }
 

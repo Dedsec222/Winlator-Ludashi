@@ -70,6 +70,8 @@ struct VkTable {
     PFN_vkDestroyPipelineLayout DestroyPipelineLayout;
     PFN_vkCreateShaderModule CreateShaderModule;
     PFN_vkDestroyShaderModule DestroyShaderModule;
+    PFN_vkCreatePipelineCache CreatePipelineCache;
+    PFN_vkDestroyPipelineCache DestroyPipelineCache;
     PFN_vkCreateGraphicsPipelines CreateGraphicsPipelines;
     PFN_vkDestroyPipeline DestroyPipeline;
     PFN_vkCreateCommandPool CreateCommandPool;
@@ -419,6 +421,8 @@ public:
     VkSurfaceKHR     surface;
     VkPhysicalDevice physicalDevice;
     VkDevice         device;
+    // Renderer-local cache; never shared across VkDevice or driver instances.
+    VkPipelineCache rendererPipelineCache = VK_NULL_HANDLE;
     VkQueue          graphicsQueue;
     VkSwapchainKHR   swapchain   = VK_NULL_HANDLE;
     VkFormat         swapchainFmt;
