@@ -39,7 +39,7 @@ def main():
 static int barriers, uploads, draws, renders, drains, rebuilds, cleanups;
 static bool allowTransition = false;
 static void forbidden() { std::abort(); }
-VulkanRendererContext::VulkanRendererContext(ANativeWindow*, int, int, void*, bool) {}
+VulkanRendererContext::VulkanRendererContext(ANativeWindow*, int, int, void*, bool, const std::string&) {}
 VulkanRendererContext::~VulkanRendererContext() {}
 bool VulkanRendererContext::ensureFrameGenerationResources() { assert(allowTransition); return false; }
 void VulkanRendererContext::destroyFrameGeneration() { assert(allowTransition); }

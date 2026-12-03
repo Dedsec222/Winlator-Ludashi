@@ -27,7 +27,7 @@ def main():
 #include <cassert>
 #include <inttypes.h>
 #include <iostream>
-VulkanRendererContext::VulkanRendererContext(ANativeWindow*, int, int, void*, bool) {}
+VulkanRendererContext::VulkanRendererContext(ANativeWindow*, int, int, void*, bool, const std::string&) {}
 VulkanRendererContext::~VulkanRendererContext() {}
 bool VulkanRendererContext::importAHBToWinTex(WinTex&, AHardwareBuffer*) { return false; }
 void VulkanRendererContext::destroyWinTex(WinTex&) { std::abort(); }
