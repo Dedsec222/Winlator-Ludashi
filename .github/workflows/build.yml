@@ -237,8 +237,8 @@ jobs:
         env:
           ALIEN_TEST_APK: ${{ github.ref_name == 'alien-ludashi-integration' && '1' || '0' }}
         run: >-
-          bash gradlew assembleRelease --no-daemon --max-workers=2
-          -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
+          bash gradlew assembleRelease --no-daemon --max-workers=1
+          -Dorg.gradle.jvmargs="-Xmx6144m -XX:MaxMetaspaceSize=1536m -Dfile.encoding=UTF-8"
           -Pkotlin.compiler.execution.strategy=in-process
           --no-configuration-cache --stacktrace
 
@@ -265,6 +265,8 @@ jobs:
           import zipfile, hashlib, pathlib
           names=["alien/wine-runtime.wcp.xz","alien/darner.exe","alien/fex/libarm64ecfex.dll","alien/fex/libwow64fex.dll","alien/fex/FEXOfflineCompiler64.exe","alien/fex/FEXOfflineCompiler32.exe","graphics_driver/adrenotools-alien-gen8-1.tzst"]
           with zipfile.ZipFile("app/build/outputs/apk/release/app-release.apk") as z:
+              for name in ["imagefs.tar.zst","proton-11.0-7-arm64ec.tar.zst","alien/wine-runtime.wcp.xz","graphics_driver/adrenotools-alien-gen8-1.tzst"]:
+                  assert z.getinfo("assets/"+name).compress_type == zipfile.ZIP_STORED, name
               for name in names:
                   h=hashlib.sha256()
                   with z.open("assets/"+name) as f:

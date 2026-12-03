@@ -211,6 +211,12 @@ android {
     compileSdk 35
     buildToolsVersion "35.0.0"
 
+    // These archives already contain compressed data. Store them directly
+    // in the APK rather than allocating large buffers to deflate them again.
+    androidResources {
+        noCompress += ['zst', 'tzst', 'xz', 'txz', 'wcp', 'zip', 'gz', 'tgz']
+    }
+
     lint {
         disable 'ExpiredTargetSdkVersion'
     }
