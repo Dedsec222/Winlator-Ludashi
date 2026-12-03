@@ -101,6 +101,8 @@ jobs:
       - name: Test magnifier pan
         run: |
           python3 app/src/main/scripts/test_magnifier_pan.py
+      - name: Validate bundled Wine installer routes
+        run: python3 app/src/main/scripts/test_alien_runtime_routes.py
 
   android-apk:
     needs: native-tests

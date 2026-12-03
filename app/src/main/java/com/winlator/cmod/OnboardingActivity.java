@@ -353,11 +353,11 @@ public class OnboardingActivity extends AppCompatActivity {
             }
         }
 
-        for (ProtonPackageManager.PackageInfo packageInfo : ProtonPackageManager.getPackages()) {
+        for (ProtonPackageManager.PackageInfo packageInfo : ProtonPackageManager.getPackages(this)) {
             if (ProtonPackageManager.DEFAULT_IDENTIFIER.equals(packageInfo.identifier)) continue;
             ComponentItem item = new ComponentItem();
             item.packageInfo = packageInfo;
-            item.type = "Proton";
+            item.type = ProtonPackageManager.isBundledPackage(packageInfo) ? "Wine" : "Proton";
             item.name = packageInfo.title;
             item.versionCode = 0;
             item.installed = ProtonPackageManager.isInstalled(this, packageInfo.identifier);
@@ -510,24 +510,11 @@ public class OnboardingActivity extends AppCompatActivity {
         composeController.setInstallBusy(id, true);
         composeController.updateInstallProgress("Preparing " + item.name, 0);
         io.execute(() -> {
-            File archive = new File(getCacheDir(), packageInfo.identifier + "-" + System.nanoTime());
-            boolean installed = false;
-            try {
-                boolean downloaded = ProtonPackageManager.downloadPackage(
-                        packageInfo,
-                        archive,
-                        progress -> postInstallProgress(
-                                "Downloading " + item.name,
-                                Math.min(70, progress * 70 / 100)
-                        )
-                );
-                if (downloaded) {
-                    postInstallProgress("Installing " + item.name, 72);
-                    installed = ProtonPackageManager.installPackage(this, packageInfo.identifier, archive);
-                }
-            } finally {
-                archive.delete();
-            }
+            boolean bundled = ProtonPackageManager.isBundledPackage(packageInfo);
+            postInstallProgress((bundled ? "Installing bundled " : "Preparing ") + item.name, -1);
+            boolean installed = ProtonPackageManager.installRuntime(this, packageInfo,
+                    progress -> postInstallProgress((bundled ? "Installing bundled " : "Installing ") + item.name,
+                            progress >= 100 && !bundled ? -1 : progress));
             if (installed) rebuildCatalog();
             final boolean success = installed;
             runOnUiThread(() -> finishInstall(

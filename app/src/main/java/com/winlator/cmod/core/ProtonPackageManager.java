@@ -125,7 +125,33 @@ public abstract class ProtonPackageManager {
         return identifiers;
     }
 
+    public static boolean isBundledPackage(PackageInfo info) {
+        return info != null && ALIEN_IDENTIFIER.equals(info.identifier);
+    }
+
+    /** Single entry point used by onboarding and both container editors. */
+    public static synchronized boolean installRuntime(Context context, PackageInfo info, Callback<Integer> progress) {
+        if (info == null) return false;
+        if (isInstalled(context, info.identifier)) return true;
+        if (isBundledPackage(info)) return installBundledAlien(context, progress);
+        File archive = null;
+        try {
+            archive = File.createTempFile("wine-runtime-", ".archive", context.getCacheDir());
+            return downloadPackage(info, archive, progress) && installPackage(context, info.identifier, archive);
+        } catch (Exception e) {
+            Log.e(TAG, "Runtime installation failed: " + info.identifier, e);
+            return false;
+        } finally {
+            if (archive != null) archive.delete();
+        }
+    }
+
     public static boolean downloadPackage(PackageInfo packageInfo, File output, Callback<Integer> progressCallback) {
+        // Bundled assets do not have a network endpoint.
+        if (isBundledPackage(packageInfo)) {
+            Log.e(TAG, "Bundled ALIEN runtime must be installed through installRuntime");
+            return false;
+        }
         if (packageInfo == null || output == null || packageInfo.partSizes == null || packageInfo.partSizes.length == 0)
             return false;
 
@@ -223,9 +249,17 @@ public abstract class ProtonPackageManager {
         try {
             staging = java.nio.file.Files.createTempDirectory(parent.toPath(), ".alien-wine-").toFile();
             if (progress != null) progress.call(0);
-            if (!TarCompressorUtils.extract(TarCompressorUtils.Type.XZ, context, ALIEN_ASSET, staging)) return false;
-            if (!new File(staging, "bin/wine").isFile() || !new File(staging, "prefixPack.txz").isFile()
-                    || !new File(staging, "lib/wine/aarch64-windows/winevulkan.dll").isFile()) return false;
+            if (!TarCompressorUtils.extract(TarCompressorUtils.Type.XZ, context, ALIEN_ASSET, staging)) {
+                Log.e(TAG, "Unable to extract bundled ALIEN archive");
+                return false;
+            }
+            for (String required : new String[]{"bin/wine", "prefixPack.txz",
+                    "lib/wine/aarch64-windows/winevulkan.dll"}) {
+                if (!new File(staging, required).isFile()) {
+                    Log.e(TAG, "Bundled ALIEN runtime missing: " + required);
+                    return false;
+                }
+            }
             if (target.exists() || !staging.renameTo(target)) return false;
             if (progress != null) progress.call(100);
             return isInstalled(context, ALIEN_IDENTIFIER);

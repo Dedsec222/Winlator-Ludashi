@@ -1580,15 +1580,8 @@ public class ContainerDetailFragment extends Fragment implements DXVKConfigDialo
         DownloadProgressDialog dialog = new DownloadProgressDialog(getActivity());
         dialog.show(R.string.downloading_proton);
         CONTENT_IO_EXECUTOR.execute(() -> {
-            File output = new File(getContext().getCacheDir(), packageInfo.identifier + ".tar.zst");
-            boolean installed;
-            if (ProtonPackageManager.ALIEN_IDENTIFIER.equals(packageInfo.identifier)) {
-                installed = ProtonPackageManager.installBundledAlien(getContext(),
-                        progress -> requireActivity().runOnUiThread(() -> dialog.setProgress(progress)));
-            } else {
-                boolean downloaded = ProtonPackageManager.downloadPackage(packageInfo, output, progress -> requireActivity().runOnUiThread(() -> dialog.setProgress(progress)));
-                installed = downloaded && ProtonPackageManager.installPackage(getContext(), packageInfo.identifier, output);
-            }
+            boolean installed = ProtonPackageManager.installRuntime(getContext(), packageInfo,
+                    progress -> requireActivity().runOnUiThread(() -> dialog.setProgress(progress)));
             requireActivity().runOnUiThread(() -> {
                 dialog.closeOnUiThread();
                 if (installed) {

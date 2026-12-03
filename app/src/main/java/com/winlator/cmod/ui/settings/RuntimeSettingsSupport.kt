@@ -151,14 +151,16 @@ internal suspend fun loadWineRuntimeOptions(context: Context): List<WineRuntimeO
         }
     }
 
-    ProtonPackageManager.getPackages().forEach { packageInfo ->
+    ProtonPackageManager.getPackages(context).forEach { packageInfo ->
         val installed = ProtonPackageManager.isInstalled(context, packageInfo.identifier)
         val existing = out[packageInfo.identifier]
         if (existing?.installed != true) {
             out[packageInfo.identifier] = WineRuntimeOption(
                 id = packageInfo.identifier,
                 label = packageInfo.title,
-                type = ContentProfile.ContentType.CONTENT_TYPE_PROTON.toString(),
+                type = if (ProtonPackageManager.isBundledPackage(packageInfo))
+                    ContentProfile.ContentType.CONTENT_TYPE_WINE.toString()
+                else ContentProfile.ContentType.CONTENT_TYPE_PROTON.toString(),
                 version = packageInfo.title,
                 installed = installed
             )
@@ -188,14 +190,8 @@ internal suspend fun installWineRuntimeComponent(context: Context, option: WineR
     if (option.installed) return option.id
 
     ProtonPackageManager.getPackage(option.id)?.let { packageInfo ->
-        val archive = File(context.cacheDir, "winz-${System.nanoTime()}-${packageInfo.fileName}")
         val installed = withContext(Dispatchers.IO) {
-            try {
-                ProtonPackageManager.downloadPackage(packageInfo, archive) { _ -> } &&
-                    ProtonPackageManager.installPackage(context, packageInfo.identifier, archive)
-            } finally {
-                archive.delete()
-            }
+            ProtonPackageManager.installRuntime(context, packageInfo) { _ -> }
         }
         return packageInfo.identifier.takeIf {
             installed && ProtonPackageManager.isInstalled(context, packageInfo.identifier)
