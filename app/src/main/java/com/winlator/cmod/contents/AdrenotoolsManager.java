@@ -322,10 +322,11 @@ public class AdrenotoolsManager {
         if (isFromResources || enumarateInstalledDrivers().contains(adrenotoolsDriverId)) {
             String driverPath = getDriverPath(adrenotoolsDriverId);
 
-            if (!getLibraryName(adrenotoolsDriverId).equals("")) {
+            String library = ensureDriverLibrary(adrenotoolsDriverId);
+            if (!library.isEmpty()) {
                 envVars.put("ADRENOTOOLS_DRIVER_PATH", driverPath);
                 envVars.put("ADRENOTOOLS_HOOKS_PATH", imagefs.getLibDir());
-                envVars.put("ADRENOTOOLS_DRIVER_NAME", getLibraryName(adrenotoolsDriverId));
+                envVars.put("ADRENOTOOLS_DRIVER_NAME", library);
 
                 File winlatorDir = new File(SettingsFragment.DEFAULT_WINLATOR_PATH);
                 File qglConfig = new File(winlatorDir, "qgl_config.txt");

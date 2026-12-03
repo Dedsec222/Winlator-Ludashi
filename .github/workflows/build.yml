@@ -2,6 +2,11 @@ name: Ludashi 5.0 APK artifact
 
 on:
   workflow_dispatch:
+    inputs:
+      alien_turnip_run:
+        description: "Successful ALIEN Turnip build run ID (required for ALIEN branch)"
+        required: false
+        type: string
   push:
     branches:
       - "5.0"
@@ -112,6 +117,13 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+
+      - name: Stage verified ALIEN runtime and driver
+        if: github.ref_name == 'alien-ludashi-integration'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ALIEN_TURNIP_RUN: ${{ inputs.alien_turnip_run }}
+        run: bash .github/scripts/alien-stage-apk.sh
 
       - name: Restore the existing release signing identity
         env:
