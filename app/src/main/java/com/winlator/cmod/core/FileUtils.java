@@ -28,7 +28,6 @@ import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.io.UnsupportedEncodingException;
 import java.net.URLDecoder;
-import java.nio.channels.FileChannel;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
@@ -161,10 +160,12 @@ public abstract class FileUtils {
             if (callback != null) callback.call(dstFile);
 
             String[] filenames = srcFile.list();
+            if (filenames == null) return false;
             if (filenames != null) {
                 for (String filename : filenames) {
                     if (!copy(new File(srcFile, filename), new File(dstFile, filename), callback)) {
                         Log.e(TAG, "Failed to copy directory: " + srcFile.getAbsolutePath());
+                        return false;
                     }
                 }
             }
@@ -172,17 +173,14 @@ public abstract class FileUtils {
             File parent = dstFile.getParentFile();
             if (!srcFile.exists() || (parent != null && !parent.exists() && !parent.mkdirs())) return false;
 
-            try (FileChannel inChannel = (new FileInputStream(srcFile)).getChannel();
-                 FileChannel outChannel = (new FileOutputStream(dstFile)).getChannel()) {
-                inChannel.transferTo(0, inChannel.size(), outChannel);
-
-                if (callback != null) callback.call(dstFile);
-                return dstFile.exists();
+            try {
+                FileCopyEngine.copyFile(srcFile, dstFile);
             } catch (IOException e) {
-                e.printStackTrace();
                 Log.e(TAG, "Failed to copy file: " + srcFile.getAbsolutePath() + " to " + dstFile.getAbsolutePath(), e);
-                return true;
+                return false;
             }
+            if (callback != null) callback.call(dstFile);
+            return true;
         }
         return true;
     }
@@ -196,6 +194,7 @@ public abstract class FileUtils {
                 if (callback != null) callback.call(dstFile);
 
                 String[] filenames = sourceFile.list();
+                if (filenames == null) return false;
                 if (filenames != null) {
                     for (String filename : filenames) {
                         if (!copy(context, new File(sourceFile, filename), new File(dstFile, filename), callback)) {
@@ -203,20 +202,19 @@ public abstract class FileUtils {
                         }
                     }
                 }
+                return true;
             } else {
                 File parent = dstFile.getParentFile();
                 if (!sourceFile.exists() || (parent != null && !parent.exists() && !parent.mkdirs())) return false;
 
-                try (FileChannel inChannel = (new FileInputStream(sourceFile)).getChannel();
-                     FileChannel outChannel = (new FileOutputStream(dstFile)).getChannel()) {
-                    inChannel.transferTo(0, inChannel.size(), outChannel);
-
-                    if (callback != null) callback.call(dstFile);
-                    return dstFile.exists();
+                try {
+                    FileCopyEngine.copyFile(sourceFile, dstFile);
                 } catch (IOException e) {
-                    e.printStackTrace();
+                    Log.e(TAG, "Failed to copy file: " + sourceFile + " to " + dstFile, e);
                     return false;
                 }
+                if (callback != null) callback.call(dstFile);
+                return true;
             }
         } else if (src instanceof Uri) {
             if (context == null) {
@@ -225,19 +223,13 @@ public abstract class FileUtils {
             Uri srcUri = (Uri) src;
             try (InputStream inputStream = context.getContentResolver().openInputStream(srcUri);
                  OutputStream outputStream = new FileOutputStream(dstFile)) {
-                byte[] buffer = new byte[1024];
-                int length;
-
-                while ((length = inputStream.read(buffer)) > 0) {
-                    outputStream.write(buffer, 0, length);
-                }
-
-                if (callback != null) callback.call(dstFile);
-                return true;
+                FileCopyEngine.copyStream(inputStream, outputStream);
             } catch (Exception e) {
-                e.printStackTrace();
+                Log.e(TAG, "Failed to import " + srcUri, e);
                 return false;
             }
+            if (callback != null) callback.call(dstFile);
+            return true;
         }
 
         return false;
@@ -273,11 +265,7 @@ public abstract class FileUtils {
     public static boolean copy(Context context, Uri uri, File dest) {
         try (InputStream inputStream = context.getContentResolver().openInputStream(uri);
              OutputStream outputStream = new FileOutputStream(dest)) {
-            byte[] buffer = new byte[1024];
-            int length;
-
-            while ((length = inputStream.read(buffer)) > 0)
-                outputStream.write(buffer, 0, length);
+            FileCopyEngine.copyStream(inputStream, outputStream);
         } catch (Exception e) {
             e.printStackTrace();
             return false;
