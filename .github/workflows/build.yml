@@ -127,6 +127,7 @@ jobs:
         run: bash .github/scripts/alien-stage-apk.sh
 
       - name: Restore the existing release signing identity
+        if: github.ref_name != 'alien-ludashi-integration'
         env:
           GH_TOKEN: ${{ github.token }}
           LUDASHI_KEYSTORE_B64: ${{ secrets.LUDASHI_KEYSTORE_B64 }}
@@ -138,6 +139,22 @@ jobs:
             exit 1
           fi
           bash app/src/main/scripts/prepare-upstream-signing.sh
+
+      - name: Prepare isolated ALIEN device-test signing key
+        if: github.ref_name == 'alien-ludashi-integration'
+        run: |
+          set -euo pipefail
+          umask 077
+          signing_dir="$RUNNER_TEMP/alien-test-signing"
+          mkdir -p "$signing_dir"
+          pass=$(openssl rand -hex 24)
+          echo "::add-mask::$pass"
+          keytool -genkeypair -noprompt -storetype PKCS12 -keystore "$signing_dir/alien.p12" -alias upstream -keyalg RSA -keysize 3072 -validity 3650 -dname 'CN=ALIEN Ludashi Device Test' -storepass "$pass" -keypass "$pass"
+          keytool -exportcert -keystore "$signing_dir/alien.p12" -storepass "$pass" -alias upstream | sha256sum | cut -d' ' -f1 > "$RUNNER_TEMP/alien-cert-sha256.txt"
+          {
+            echo "LUDASHI_KEYSTORE_PATH=$signing_dir/alien.p12"
+            echo "LUDASHI_STORE_PASSWORD=$pass"
+          } >> "$GITHUB_ENV"
 
       - name: Cache native shader tools
         uses: actions/cache@v4
@@ -202,6 +219,8 @@ jobs:
           --no-configuration-cache --stacktrace
 
       - name: Build signed release APK
+        env:
+          ALIEN_TEST_APK: ${{ github.ref_name == 'alien-ludashi-integration' && '1' || '0' }}
         run: >-
           bash gradlew assembleRelease --no-daemon --max-workers=2
           -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
@@ -252,18 +271,21 @@ jobs:
           import pathlib, re, sys
           root = pathlib.Path(sys.argv[1])
           certificate = re.search(r'Signer #1 certificate SHA-256 digest: (\S+)', (root / 'release-cert.txt').read_text()).group(1)
-          assert certificate == 'e870d1c67cd197d13c52bc187632b9bbeff233d5abe0fb81a2833bf8f74a55ef', 'Release signing identity changed'
+          import os
+          alien = os.environ.get("GITHUB_REF_NAME") == "alien-ludashi-integration"
+          expected = (root / "alien-cert-sha256.txt").read_text().strip() if alien else 'e870d1c67cd197d13c52bc187632b9bbeff233d5abe0fb81a2833bf8f74a55ef'
+          assert certificate == expected, 'Signing identity mismatch'
           package = (root / 'release-package.txt').read_text()
-          assert re.search(r"name='([^']+)'", package).group(1) == 'com.winlator.cmod', 'Application ID changed'
+          assert re.search(r"name='([^']+)'", package).group(1) == ('com.winlator.cmod.alien' if alien else 'com.winlator.cmod'), 'Unexpected application ID'
           assert int(re.search(r"versionCode='(\d+)'", package).group(1)) > 29, 'Release versionCode must increase'
-          assert re.search(r"versionName='([^']+)'", package).group(1) == '5.0', 'Unexpected release version'
+          assert re.search(r"versionName='([^']+)'", package).group(1) == ('5.0-ALIEN-test' if alien else '5.0'), 'Unexpected release version'
           print('Release identity and package verified')
           PYVERIFY
 
       - name: Upload signed release APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Winlator-Ludashi-5.0-${{ github.run_number }}-r${{ github.run_attempt }}
+          name: ${{ github.ref_name == 'alien-ludashi-integration' && 'ALIEN-Ludashi-device-test' || 'Winlator-Ludashi-5.0' }}-${{ github.run_number }}-r${{ github.run_attempt }}
           path: app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 14

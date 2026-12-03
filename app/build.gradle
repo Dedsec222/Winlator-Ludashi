@@ -216,13 +216,13 @@ android {
     }
 
     defaultConfig {
-        applicationId "com.winlator.cmod"
+        applicationId (System.getenv("ALIEN_TEST_APK") == "1" ? "com.winlator.cmod.alien" : "com.winlator.cmod")
         minSdkVersion 28
         // We’re preserving Winlator’s request to keep targetSdkVersion at 28
         targetSdkVersion 28
 
         versionCode 67
-        versionName "5.0"
+        versionName (System.getenv("ALIEN_TEST_APK") == "1" ? "5.0-ALIEN-test" : "5.0")
 
         // Signed provenance for the Actions updater; local builds have no CI identity.
         def ciBranch = System.getenv("GITHUB_REF_NAME") ?: ""
