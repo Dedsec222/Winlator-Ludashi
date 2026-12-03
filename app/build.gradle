@@ -368,6 +368,11 @@ configurations.configureEach {
 // Use the Maven Central canonical host instead of the default repo1.maven.org endpoint.
 tasks.withType(Test).configureEach {
     systemProperty 'robolectric.dependency.repo.url', 'https://repo.maven.apache.org/maven2'
+    def preparedSdkDir = System.getenv("ROBOLECTRIC_PREPARED_SDK_DIR")
+    if (preparedSdkDir) {
+        systemProperty 'robolectric.dependency.dir', preparedSdkDir
+        systemProperty 'robolectric.offline', 'true'
+    }
     testLogging {
         events 'failed'
         exceptionFormat 'full'
