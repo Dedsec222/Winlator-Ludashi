@@ -211,12 +211,27 @@ jobs:
         with:
           path: ~/.m2/repository/org/robolectric/android-all-instrumented
           key: robolectric-sdk-${{ runner.os }}-${{ hashFiles('.github/scripts/prepare-robolectric.sh', 'app/build.gradle') }}
+      - name: Prepare verified Robolectric native runtime mirror
+        if: github.ref_name == 'alien-ludashi-integration'
+        run: bash .github/scripts/alien-robolectric-mirror.sh
+
       - name: Run Android tests
-        run: >-
-          bash gradlew testDebugUnitTest --no-daemon --max-workers=2
-          -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8"
-          -Pkotlin.compiler.execution.strategy=in-process
-          --no-configuration-cache --stacktrace
+        run: |
+          set -euo pipefail
+          log="$RUNNER_TEMP/android-test.log"
+          for attempt in 1 2 3; do
+            if bash gradlew testDebugUnitTest --no-daemon --max-workers=2 \
+                -Dorg.gradle.jvmargs="-Xmx3072m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8" \
+                -Pkotlin.compiler.execution.strategy=in-process \
+                --no-configuration-cache --stacktrace 2>&1 | tee "$log"; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 3 ] || ! grep -Eq 'Received status code 429|HTTP (429|503)|Read timed out|Connection reset' "$log"; then
+              exit 1
+            fi
+            echo "::warning::Transient dependency network failure; retry $attempt of 3"
+            sleep "$((attempt * 20))"
+          done
 
       - name: Build signed release APK
         env:
