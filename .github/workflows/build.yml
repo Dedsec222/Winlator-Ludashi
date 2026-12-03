@@ -19,7 +19,7 @@ permissions:
 
 concurrency:
   group: ludashi-public-apk-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref_name == 'alien-ludashi-integration' }}
 
 jobs:
   native-tests:

@@ -32,6 +32,8 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 public class AdrenotoolsManager {
+    public static final String ALIEN_DRIVER_ID = "alien-gen8-1";
+    public static final String ALIEN_DRIVER_NAME = "ALIEN Turnip Gen8 V1";
     
     private File adrenotoolsContentDir;
     private Context mContext;
@@ -95,9 +97,64 @@ public class AdrenotoolsManager {
         if (id == null || id.isEmpty() || "System".equalsIgnoreCase(id)) return "";
         synchronized (AdrenotoolsManager.class) {
             File directory = new File(adrenotoolsContentDir, id);
-            if (!directory.isDirectory() && isFromResources(id)) extractDriverFromResources(id);
+            if (ALIEN_DRIVER_ID.equals(id) && isFromResources(id)) {
+                if (!validAlienDriver(directory) && !extractDriverFromResources(id)) return "";
+            } else if (!directory.isDirectory() && isFromResources(id)) extractDriverFromResources(id);
             String library = getLibraryName(id);
             return !library.isEmpty() && new File(directory, library).isFile() ? library : "";
+        }
+    }
+
+    private boolean validAlienDriver(File directory) {
+        try {
+            JSONObject meta = new JSONObject(FileUtils.readString(new File(directory, "meta.json")));
+            if (!"ALIEN Turnip Gen8 1".equals(meta.optString("name"))
+                    || !"libvulkan_freedreno.so".equals(meta.optString("libraryName"))) return false;
+            File library = new File(directory, "libvulkan_freedreno.so");
+            if (!library.isFile() || library.length() < 64) return false;
+            byte[] elf = new byte[20];
+            try (java.io.DataInputStream in = new java.io.DataInputStream(new java.io.FileInputStream(library))) {
+                in.readFully(elf);
+            }
+            return elf[0] == 0x7f && elf[1] == 'E' && elf[2] == 'L' && elf[3] == 'F'
+                    && elf[4] == 2 && elf[5] == 1 && (elf[18] & 255) == 183 && elf[19] == 0;
+        } catch (Exception error) { return false; }
+    }
+
+    public String getDisplayName(String id) {
+        if (ALIEN_DRIVER_ID.equals(id)) return ALIEN_DRIVER_NAME;
+        String label = (getDriverName(id) + " " + getDriverVersion(id)).trim();
+        return label.isEmpty() ? id : label;
+    }
+
+    /** Both selectors and the manager use the same verified local library. */
+    public ArrayList<String> enumerateAvailableDrivers() {
+        ArrayList<String> result = enumerateRendererDrivers();
+        return result;
+    }
+
+    private boolean installAlienDriver(OnExtractFileListener listener) {
+        synchronized (AdrenotoolsManager.class) {
+            File target = new File(adrenotoolsContentDir, ALIEN_DRIVER_ID);
+            if (validAlienDriver(target)) return true;
+            if (!isFromResources(ALIEN_DRIVER_ID)) return false;
+            File staging = null;
+            try {
+                staging = java.nio.file.Files.createTempDirectory(adrenotoolsContentDir.toPath(), ".import-alien-").toFile();
+                if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, mContext,
+                        getAssetPath(ALIEN_DRIVER_ID), staging, listener) || !validAlienDriver(staging)) {
+                    Log.e("AdrenotoolsManager", "ALIEN bundled driver extraction/ELF validation failed");
+                    return false;
+                }
+                if (target.exists() && !FileUtils.delete(target)) return false;
+                if (!staging.renameTo(target)) return false;
+                return validAlienDriver(target);
+            } catch (Exception error) {
+                Log.e("AdrenotoolsManager", "ALIEN driver installation failed", error);
+                return false;
+            } finally {
+                if (staging != null && staging.exists()) FileUtils.delete(staging);
+            }
         }
     }
 
@@ -137,7 +194,9 @@ public class AdrenotoolsManager {
     public ArrayList<String> enumarateInstalledDrivers() {
         ArrayList<String> driversList = new ArrayList<>();
         
-        for (File f : adrenotoolsContentDir.listFiles()) {
+        File[] installed = adrenotoolsContentDir.listFiles();
+        if (installed == null) return driversList;
+        for (File f : installed) {
             boolean fromResources = isFromResources(f.getName());
             if (!f.getName().startsWith(".import-") && !fromResources && new File(f, "meta.json").exists())
                 try {
@@ -157,11 +216,15 @@ public class AdrenotoolsManager {
                 com.winlator.cmod.R.array.wrapper_graphics_driver_version_entries);
 
         for (String id : bundledDrivers) {
-            if (!id.equalsIgnoreCase("System") && isFromResources(id) && !driversList.contains(id))
+            if (!id.equalsIgnoreCase("System") && isFromResources(id) && !driversList.contains(id)
+                    && !ensureDriverLibrary(id).isEmpty())
                 driversList.add(id);
         }
+        // Explicitly discover ALIEN even if a localized resource list changes.
+        if (isFromResources(ALIEN_DRIVER_ID) && !ensureDriverLibrary(ALIEN_DRIVER_ID).isEmpty()
+                && !driversList.contains(ALIEN_DRIVER_ID)) driversList.add(ALIEN_DRIVER_ID);
         for (String id : enumarateInstalledDrivers()) {
-            if (!driversList.contains(id)) driversList.add(id);
+            if (!driversList.contains(id) && !ensureDriverLibrary(id).isEmpty()) driversList.add(id);
         }
         return driversList;
     }
@@ -184,6 +247,7 @@ public class AdrenotoolsManager {
     }
         
     public boolean extractDriverFromResources(String adrenotoolsDriverId) {
+        if (ALIEN_DRIVER_ID.equals(adrenotoolsDriverId)) return installAlienDriver(null);
         String src = "graphics_driver/adrenotools-" + adrenotoolsDriverId + ".tzst";
         boolean hasExtracted;
 
@@ -202,6 +266,7 @@ public class AdrenotoolsManager {
     }
     
     public boolean extractDriverFromResources(String adrenotoolsDriverId, OnExtractFileListener listener) {
+        if (ALIEN_DRIVER_ID.equals(adrenotoolsDriverId)) return installAlienDriver(listener);
         String src = "graphics_driver/adrenotools-" + adrenotoolsDriverId + ".tzst";
         boolean hasExtracted;
 

@@ -46,7 +46,7 @@ public class AdrenotoolsFragment extends Fragment {
         ViewGroup layout = (ViewGroup)inflater.inflate(R.layout.adrenotools_fragment, container, false);
         recyclerView = layout.findViewById(R.id.RecyclerView);
         recyclerView.setLayoutManager(new LinearLayoutManager(recyclerView.getContext()));
-        recyclerView.setAdapter(new DriversAdapter(adrenotoolsManager.enumarateInstalledDrivers()));
+        recyclerView.setAdapter(new DriversAdapter(adrenotoolsManager.enumerateAvailableDrivers()));
 
 
         updatesRecyclerView = layout.findViewById(R.id.UpdatesRecyclerView);
@@ -190,15 +190,21 @@ public class AdrenotoolsFragment extends Fragment {
     private class DriversAdapter extends RecyclerView.Adapter<DashboardViewHolder> {
         private ArrayList<String> driversList;
         public DriversAdapter(ArrayList<String> driversList) { this.driversList = driversList; }
-        public void reloadList() { this.driversList = adrenotoolsManager.enumarateInstalledDrivers(); notifyDataSetChanged(); }
+        public void reloadList() { this.driversList = adrenotoolsManager.enumerateAvailableDrivers(); notifyDataSetChanged(); }
         @Override public DashboardViewHolder onCreateViewHolder(ViewGroup viewGroup, int viewType) { return new DashboardViewHolder(LayoutInflater.from(viewGroup.getContext()).inflate(R.layout.adrenotools_dashboard_item, viewGroup, false)); }
         @Override public void onBindViewHolder(DashboardViewHolder h, final int position) {
-            h.name.setText(adrenotoolsManager.getDriverName(driversList.get(position)));
-            h.version.setText(adrenotoolsManager.getDriverVersion(driversList.get(position)));
+            String id = driversList.get(position);
+            h.name.setText(adrenotoolsManager.getDisplayName(id));
+            h.version.setText(adrenotoolsManager.getDriverVersion(id));
             h.badge.setVisibility(View.VISIBLE);
-            h.badge.setText("Current Driver");
+            boolean bundled = adrenotoolsManager.isFromResources(id);
+            h.badge.setText(bundled ? "Bundled" : "Installed");
+            h.actionButton.setVisibility(bundled ? View.GONE : View.VISIBLE);
             h.actionButton.setImageResource(android.R.drawable.ic_menu_delete);
-            h.actionButton.setOnClickListener((v) -> removeAtIndex(position));
+            h.actionButton.setOnClickListener((v) -> {
+                int index = h.getBindingAdapterPosition();
+                if (index != RecyclerView.NO_POSITION && !bundled) removeAtIndex(index);
+            });
         }
         public void addItem(String item) { driversList.add(item); notifyItemInserted(getItemCount() - 1); }
         public void removeAtIndex(int index) { String deletedDriver = driversList.remove(index); adrenotoolsManager.removeDriver(deletedDriver); notifyItemRemoved(index); notifyItemRangeChanged(index, getItemCount()); }

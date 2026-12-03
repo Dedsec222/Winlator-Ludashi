@@ -247,15 +247,13 @@ internal suspend fun loadSettingsCatalog(
     val driverOptions = linkedMapOf<String, DriverOption>()
 
     context.resources.getStringArray(R.array.wrapper_graphics_driver_version_entries).forEach { version ->
+        if (version.equals(AdrenotoolsManager.ALIEN_DRIVER_ID, ignoreCase = true)) return@forEach
         if (version.equals("System", ignoreCase = true) || GPUInformation.isDriverSupported(version, context)) {
             driverOptions[version.lowercase()] = DriverOption(version, version, true)
         }
     }
-    runCatching { adreno.enumerateRendererDrivers() }.getOrNull().orEmpty().forEach { id ->
-        val label = listOf(adreno.getDriverName(id), adreno.getDriverVersion(id))
-            .filter { it.isNotBlank() }
-            .joinToString(" ")
-            .ifBlank { id }
+    runCatching { adreno.enumerateAvailableDrivers() }.getOrNull().orEmpty().forEach { id ->
+        val label = adreno.getDisplayName(id)
         rendererDrivers[id] = label
         driverOptions[id.lowercase()] = DriverOption(id, label, true)
     }

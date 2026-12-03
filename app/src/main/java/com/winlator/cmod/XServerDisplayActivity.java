@@ -3267,11 +3267,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
             actualVersion = GPUInformation.getVulkanVersion(adrenoToolsDriverId, this);
             if (!actualVersion.isEmpty() && !"Unknown".equals(actualVersion)) {
                 drivers.setDriverById(envVars, imageFs, adrenoToolsDriverId);
+                Log.i("GraphicsDriverExtraction", "Selected game Vulkan driver: " + adrenoToolsDriverId + " Vulkan " + actualVersion);
             }
         }
         if (actualVersion.isEmpty() || "Unknown".equals(actualVersion)) {
             if (!"System".equalsIgnoreCase(adrenoToolsDriverId)) {
                 Log.w("GraphicsDriverExtraction", "Using system Vulkan because driver is unavailable: " + adrenoToolsDriverId);
+                if (AdrenotoolsManager.ALIEN_DRIVER_ID.equals(adrenoToolsDriverId))
+                    runOnUiThread(() -> android.widget.Toast.makeText(this,
+                            "ALIEN Turnip could not initialize; using System Vulkan", android.widget.Toast.LENGTH_LONG).show());
             }
             actualVersion = GPUInformation.getVulkanVersion("System", this);
         }

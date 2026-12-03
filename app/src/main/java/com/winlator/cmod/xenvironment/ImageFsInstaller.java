@@ -100,7 +100,10 @@ public abstract class ImageFsInstaller {
         AdrenotoolsManager adrenotoolsManager = new AdrenotoolsManager(activity);
         String[] adrenotoolsAssetDrivers = activity.getResources().getStringArray(R.array.wrapper_graphics_driver_version_entries);
 
-        for (String driver : adrenotoolsAssetDrivers) {
+        java.util.LinkedHashSet<String> bundled = new java.util.LinkedHashSet<>(java.util.Arrays.asList(adrenotoolsAssetDrivers));
+        if (adrenotoolsManager.isFromResources(AdrenotoolsManager.ALIEN_DRIVER_ID))
+            bundled.add(AdrenotoolsManager.ALIEN_DRIVER_ID);
+        for (String driver : bundled) {
             if (driver.equalsIgnoreCase("System") || !adrenotoolsManager.isFromResources(driver))
                 continue;
             final byte compressionRatio = 22;

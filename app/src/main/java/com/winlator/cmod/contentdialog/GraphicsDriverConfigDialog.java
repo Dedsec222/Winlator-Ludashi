@@ -348,13 +348,14 @@ public class GraphicsDriverConfigDialog extends ContentDialog {
         String[] wrapperDefaultVersions = context.getResources().getStringArray(R.array.wrapper_graphics_driver_version_entries);
 
         for (String version : wrapperDefaultVersions) {
-            if (GPUInformation.isDriverSupported(version, context))
+            if (!AdrenotoolsManager.ALIEN_DRIVER_ID.equals(version) && GPUInformation.isDriverSupported(version, context))
                 wrapperVersions.add(version);
         }
         
         // Add installed versions from AdrenotoolsManager
         AdrenotoolsManager adrenotoolsManager = new AdrenotoolsManager(context);
-        wrapperVersions.addAll(adrenotoolsManager.enumarateInstalledDrivers());
+        for (String id : adrenotoolsManager.enumerateAvailableDrivers())
+            if (!wrapperVersions.contains(id)) wrapperVersions.add(id);
 
         // Set the adapter and select the initial version
         ArrayAdapter<String> wrapperAdapter = new ArrayAdapter<>(context, android.R.layout.simple_spinner_dropdown_item, wrapperVersions);

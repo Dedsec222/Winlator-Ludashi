@@ -87,7 +87,7 @@ public class RendererOptionsDialog extends ContentDialog {
         List<String> driverIds    = new ArrayList<>();
         driverLabels.add("System");  driverIds.add("system");
         for (String id : atm.enumerateRendererDrivers()) {
-            driverLabels.add(atm.getDriverName(id) + " " + atm.getDriverVersion(id));
+            driverLabels.add(atm.getDisplayName(id));
             driverIds.add(id);
         }
         setAmoledAdapter(ctx, spDriver, driverLabels);
