@@ -514,6 +514,12 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         if (shortcut != null)
             emulator = shortcut.getExtra("emulator", container.getEmulator());
 
+        // Apply the opt-in profile after user/preset settings, only for ARM64EC FEX.
+        if (wineInfo.isArm64EC() && "fexcore".equalsIgnoreCase(emulator)
+                && "1".equals(execEnvVars.get("ALIEN_GTA6_COMPAT"))) {
+            com.winlator.cmod.core.AlienGta6Profile.fexOptions().forEach(execEnvVars::put);
+        }
+
         String command = "";
         String overriddenCommand = execEnvVars.get("GUEST_PROGRAM_LAUNCHER_COMMAND");
         if (!overriddenCommand.isEmpty()) {

@@ -3633,6 +3633,23 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     filename = filename.substring(0, spaceIndex);
                 }
 
+                // Darner's Play command clears inherited DARNER_* settings; use its
+                // documented --set interface for the direct darner.exe shortcut.
+                EnvVars alienVars = new EnvVars();
+                alienVars.putAll(container.getEnvVars());
+                alienVars.putAll(shortcut.getExtra("envVars"));
+                alienVars.putAll(envVars);
+                if ("1".equals(alienVars.get("ALIEN_GTA6_COMPAT"))
+                        && "darner.exe".equalsIgnoreCase(filename)) {
+                    android.app.ActivityManager manager = (android.app.ActivityManager)
+                            getSystemService(android.content.Context.ACTIVITY_SERVICE);
+                    android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
+                    if (manager != null) manager.getMemoryInfo(memory);
+                    int workers = com.winlator.cmod.core.AlienGta6Profile.workerCount(
+                            alienVars.get("ALIEN_PIPELINE_WORKERS"),
+                            memory.availMem / (1024L * 1024L), Runtime.getRuntime().availableProcessors());
+                    execArgs = com.winlator.cmod.core.AlienGta6Profile.darnerArguments(execArgs, workers);
+                }
                 args += "/dir " + StringUtils.escapeDOSPath(exeDir) + " \"" + filename + "\"" + execArgs;
             }
         } else {

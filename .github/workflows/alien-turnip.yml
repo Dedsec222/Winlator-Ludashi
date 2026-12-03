@@ -25,9 +25,21 @@ jobs:
       - name: Resolve immutable Mesa source revision
         run: |
           set -euo pipefail
-          sha=$(git ls-remote https://gitlab.freedesktop.org/mesa/mesa.git refs/heads/main | cut -f1)
+          # Pin the exact revision from the initial build log.
+          sha=64124d0257bd871af414b6c907c0a1b2862655e6
           [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
           echo "MESA_COMMIT=$sha" >> "$GITHUB_ENV"
+      - name: Exclude unrelated A6xx-only experimental workaround
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("build_turnip.sh")
+          s = p.read_text()
+          line = "    apply_patch a6xx/0001-tu-a6xx-disable-d32s8-lrz-fast-clear.patch\n"
+          assert s.count(line) == 1
+          p.write_text(s.replace(line, "", 1))
+          PY
       - name: Build patched KGSL Android Vulkan driver
         run: bash build_turnip.sh
       - name: Validate and package ALIEN driver
@@ -45,6 +57,7 @@ jobs:
           cp turnip_workdir/install/lib/meta.json alien-driver/
           cp CREDITS.md LICENSE alien-source/
           git archive --format=tar.gz --output="$PWD/alien-source/upstream-build-recipe.tar.gz" HEAD
+          git diff --binary HEAD > alien-source/build-recipe.patch
           git -C "$src" archive --format=tar.gz --output="$PWD/alien-source/mesa-source.tar.gz" HEAD
           git -C "$src" diff --binary HEAD > alien-source/mesa-applied.patch
           git -C "$src" ls-files --others --exclude-standard > alien-source/mesa-extra-files.txt

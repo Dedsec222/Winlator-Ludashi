@@ -6,6 +6,8 @@ on:
       - 'app/src/main/java/com/winlator/cmod/core/FileCopyEngine.java'
       - 'app/src/main/java/com/winlator/cmod/core/FileUtils.java'
       - 'app/src/test/java/com/winlator/cmod/core/FileCopyEngineTest.java'
+      - 'app/src/main/java/com/winlator/cmod/core/AlienGta6Profile.java'
+      - 'app/src/test/java/com/winlator/cmod/core/AlienGta6ProfileTest.java'
       - '.github/workflows/alien-storage-tests.yml'
   workflow_dispatch:
 permissions:
@@ -31,5 +33,7 @@ jobs:
           CP="/usr/share/java/junit4.jar:/usr/share/java/hamcrest.jar"
           javac -cp "$CP" -d "$RUNNER_TEMP/alien-storage-classes" \
             app/src/main/java/com/winlator/cmod/core/FileCopyEngine.java \
-            app/src/test/java/com/winlator/cmod/core/FileCopyEngineTest.java
-          java -cp "$CP:$RUNNER_TEMP/alien-storage-classes" org.junit.runner.JUnitCore com.winlator.cmod.core.FileCopyEngineTest
+            app/src/test/java/com/winlator/cmod/core/FileCopyEngineTest.java \
+            app/src/main/java/com/winlator/cmod/core/AlienGta6Profile.java \
+            app/src/test/java/com/winlator/cmod/core/AlienGta6ProfileTest.java
+          java -cp "$CP:$RUNNER_TEMP/alien-storage-classes" org.junit.runner.JUnitCore com.winlator.cmod.core.FileCopyEngineTest com.winlator.cmod.core.AlienGta6ProfileTest
