@@ -34,7 +34,7 @@ public:
             }
 #endif
             try {
-                context = std::make_unique<VulkanRendererContext>(window, width, height, driver, validation);
+                context = std::make_unique<VulkanRendererContext>(window, width, height, driver, validation, rendererConfig.cacheDirectory);
                 // This session has its own scene worker. Prevent a second renderer thread
                 // from sampling a producer buffer before native Present has retained it.
                 context->isRunning.store(false); context->dirtyCV.notify_all();

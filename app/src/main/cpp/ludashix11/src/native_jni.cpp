@@ -84,7 +84,7 @@ extern "C" JNIEXPORT void JNICALL JNI_NAME(nativeWindowListener)(JNIEnv* env, jc
     server->Windows().onWindowMapped = [listener, &atoms = server->Atoms()](ludashi::x11::WindowNode* window) { listener->notify(window, atoms); };
 }
 extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeCreate)(JNIEnv* env, jclass, jint width, jint height, jboolean validation,
-        jstring driverPath, jstring libraryName, jstring nativeLibDir, jint presentMode, jboolean swapRB, jint backend, jint flags) {
+        jstring driverPath, jstring libraryName, jstring nativeLibDir, jint presentMode, jboolean swapRB, jint backend, jint flags, jstring cacheDirectory) {
     try {
         if (width < 1 || height < 1 || width > 16384 || height > 16384)
             throw std::runtime_error("Invalid native X11 resolution");
@@ -92,6 +92,8 @@ extern "C" JNIEXPORT jlong JNICALL JNI_NAME(nativeCreate)(JNIEnv* env, jclass, j
         if (!path.text || !library.text || !nativeLib.text) return 0;
         ludashi::x11::NativeRendererConfig config;
         config.driverPath = path.text; config.libraryName = library.text; config.nativeLibDir = nativeLib.text;
+        JavaString cache(env, cacheDirectory);
+        if (cache.text) config.cacheDirectory = cache.text;
         config.swapRB = swapRB == JNI_TRUE; config.presentMode = presentMode == 1 ? 1 : 2;
         config.backend = backend == 2 ? ludashi::x11::NativeRendererConfig::Backend::DisplayX
                 : backend == 1 ? ludashi::x11::NativeRendererConfig::Backend::EGL : ludashi::x11::NativeRendererConfig::Backend::Vulkan;

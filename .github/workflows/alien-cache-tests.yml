@@ -1,0 +1,24 @@
+name: ALIEN renderer cache tests
+on:
+  push:
+    branches: [alien-ludashi-integration]
+    paths:
+      - 'app/src/main/cpp/winlator/renderer/vulkan/AlienRendererCache.h'
+      - 'app/src/main/cpp/winlator/renderer/vulkan/tests/alien_cache_test.cpp'
+      - '.github/workflows/alien-cache-tests.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  cache:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libvulkan-dev
+      - name: Test cache identity, corruption rejection and atomic replacement
+        run: |
+          set -euo pipefail
+          dir=app/src/main/cpp/winlator/renderer/vulkan
+          g++ -std=c++17 -Wall -Wextra -Werror -I"$dir" "$dir/tests/alien_cache_test.cpp" -o "$RUNNER_TEMP/alien-cache-test"
+          "$RUNNER_TEMP/alien-cache-test"

@@ -160,7 +160,8 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
                 .getBoolean("high_refresh_rate_mode", false);
         displayManager = (DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE);
         handle = nativeCreate(inputProxy.screenInfo.width, inputProxy.screenInfo.height, validationEnabled,
-                driverPath, libraryName, nativeLibDir, presentMode, swapRB, this.backend, displayXFlags);
+                driverPath, libraryName, nativeLibDir, presentMode, swapRB, this.backend, displayXFlags,
+                context.getCacheDir().getAbsolutePath());
         setRawInputEnabled(!inputProxy.isRelativeMouseMovement());
         nativeWindowListener(handle, this);
         inputProxy.setXServerView(this);
@@ -485,7 +486,7 @@ public final class NativeX11View extends XServerRendererView implements SurfaceH
     private static native void nativeHudEnabled(long handle, boolean enabled);
     private static native String[] nativeHudSnapshot(long handle);
     private static native long nativeCreate(int width, int height, boolean validationEnabled,
-            String driverPath, String libraryName, String nativeLibDir, int presentMode, boolean swapRB, int backend, int displayXFlags);
+            String driverPath, String libraryName, String nativeLibDir, int presentMode, boolean swapRB, int backend, int displayXFlags, String cacheDirectory);
     private static native void nativeStart(long handle, String socket, String shm);
     private static native void nativeDestroy(long handle);
     private static native void nativeSurface(long handle, Surface surface);

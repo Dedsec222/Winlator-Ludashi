@@ -1,3 +1,4 @@
+#include <string>
 #pragma once
 // Host model for compiling and exercising the actual native Vulkan adapter.
 #include <condition_variable>
@@ -34,7 +35,7 @@ public:
     void setSwapRB(bool value) { swapRB = value; }
     int presentMode = -1;
     void setPresentMode(VkPresentModeKHR value) { presentMode = value; }
-    VulkanRendererContext(ANativeWindow* w, int, int, void* = nullptr, bool validation = false) : validationRequested(validation), window(w) { instance = this; }
+    VulkanRendererContext(ANativeWindow* w, int, int, void* = nullptr, bool validation = false, const std::string& = {}) : validationRequested(validation), window(w) { instance = this; }
     ~VulkanRendererContext() { ANativeWindow_release(window); instance = nullptr; }
     void detachSurface() { surfaceDetached = true; }
     bool reattachSurface(ANativeWindow* w) {
