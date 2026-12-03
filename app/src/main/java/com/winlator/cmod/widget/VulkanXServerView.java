@@ -122,7 +122,7 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
     private native long nativeInit(Surface surface,
                                    int screenWidth, int screenHeight,
                                    String driverPath, String libraryName, String nativeLibDir,
-                                   boolean validationEnabled);
+                                   boolean validationEnabled, String cacheDirectory);
     private native void nativeResize(long handle, int width, int height);
     private native void nativeDestroy(long handle);
     private native void nativeDetachSurface(long handle);
@@ -227,7 +227,8 @@ public class VulkanXServerView extends XServerRendererView implements SurfaceHol
                 nativeHandle = nativeInit(
                     surface,
                     xServer.screenInfo.width, xServer.screenInfo.height,
-                    driverPath, driverLibraryName, nativeLibDir, validationEnabled);
+                    driverPath, driverLibraryName, nativeLibDir, validationEnabled,
+                    getContext().getCacheDir().getAbsolutePath());
 
                 if (nativeHandle != 0) {
                     nativeSetPresentMode(nativeHandle, pendingPresentMode);

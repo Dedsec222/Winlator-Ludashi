@@ -1,6 +1,7 @@
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wmissing-field-initializers"
 #include "VulkanRendererContext.h"
+#include "AlienRendererCache.h"
 #include <stdexcept>
 #include <cstdlib>
 #include <cstring>
@@ -35,11 +36,13 @@ VKAPI_ATTR VkBool32 VKAPI_CALL logValidationMessage(
 }
 
 VulkanRendererContext::VulkanRendererContext(ANativeWindow* win, int cW, int cH,
-                                             void* aHandle, bool enableValidation)
+                                             void* aHandle, bool enableValidation,
+                                             const std::string& cacheDirectory)
     : window(win), surfaceWidth(cW), surfaceHeight(cH),
       containerWidth(cW), containerHeight(cH),
       adrenotoolsHandle(aHandle), validationRequested(enableValidation)
 {
+    rendererCacheDirectory = cacheDirectory;
     createInstance(); createSurface(); pickPhysicalDevice(); createLogicalDevice();
     createSwapchain(); createRenderPass(); createDSLayout();
     createPipeline(true, pipeline);
@@ -96,8 +99,22 @@ VulkanRendererContext::~VulkanRendererContext() {
 #ifdef LUDASHI_NATIVE_X11
     if (nativeGpuQueries != VK_NULL_HANDLE) vk_.DestroyQueryPool(device, nativeGpuQueries, nullptr);
 #endif
-    if (rendererPipelineCache != VK_NULL_HANDLE && vk_.DestroyPipelineCache)
+    if (rendererPipelineCache != VK_NULL_HANDLE && vk_.DestroyPipelineCache) {
+        if (!rendererCacheFile.empty() && vk_.GetPipelineCacheData) {
+            size_t size = 0;
+            if (vk_.GetPipelineCacheData(device, rendererPipelineCache, &size, nullptr) == VK_SUCCESS &&
+                size >= 32 && size <= alien_cache::MAX_BYTES) {
+                std::vector<uint8_t> data(size);
+                if (vk_.GetPipelineCacheData(device, rendererPipelineCache, &size, data.data()) == VK_SUCCESS &&
+                    size <= data.size() && size >= 32) {
+                    data.resize(size);
+                    if (!alien_cache::save(rendererCacheFile, data))
+                        RLOG_E("ALIEN renderer cache: write failed");
+                }
+            }
+        }
         vk_.DestroyPipelineCache(device, rendererPipelineCache, nullptr);
+    }
     vk_.DestroyDevice(device, nullptr);
     vk_.DestroySurfaceKHR(instance, surface, nullptr);
     if (validationMessenger != VK_NULL_HANDLE) {
@@ -175,6 +192,7 @@ void VulkanRendererContext::loadDeviceDispatch() {
     LOAD_D2(DestroyShaderModule);
     LOAD_D2(CreatePipelineCache);
     LOAD_D2(DestroyPipelineCache);
+    LOAD_D2(GetPipelineCacheData);
     LOAD_D2(CreateGraphicsPipelines);
     LOAD_D2(DestroyPipeline);
     LOAD_D2(CreateCommandPool);
@@ -497,8 +515,22 @@ void VulkanRendererContext::createLogicalDevice() {
     if (vk_.CreatePipelineCache && vk_.DestroyPipelineCache) {
         VkPipelineCacheCreateInfo cacheInfo{};
         cacheInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_CACHE_CREATE_INFO;
+        std::vector<uint8_t> saved;
+        if (!rendererCacheDirectory.empty()) {
+            rendererCacheFile = alien_cache::filename(rendererCacheDirectory, props);
+            saved = alien_cache::load(rendererCacheFile, props);
+            cacheInfo.initialDataSize = saved.size();
+            cacheInfo.pInitialData = saved.empty() ? nullptr : saved.data();
+        }
         VkPipelineCache candidate = VK_NULL_HANDLE;
-        const VkResult result = vk_.CreatePipelineCache(device, &cacheInfo, nullptr, &candidate);
+        VkResult result = vk_.CreatePipelineCache(device, &cacheInfo, nullptr, &candidate);
+        if (result != VK_SUCCESS && !saved.empty()) {
+            RLOG_E("ALIEN renderer: cached pipeline data rejected: %d", (int)result);
+            cacheInfo.initialDataSize = 0;
+            cacheInfo.pInitialData = nullptr;
+            candidate = VK_NULL_HANDLE;
+            result = vk_.CreatePipelineCache(device, &cacheInfo, nullptr, &candidate);
+        }
         if (result == VK_SUCCESS) rendererPipelineCache = candidate;
         else RLOG_E("ALIEN renderer: pipeline cache creation failed: %d", (int)result);
     }

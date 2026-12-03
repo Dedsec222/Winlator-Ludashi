@@ -1,6 +1,7 @@
 #pragma once
 #include <vulkan/vulkan.h>
 #include <array>
+#include <string>
 #include <list>
 #ifdef LUDASHI_NATIVE_X11
 #include "native_composition.h"
@@ -72,6 +73,7 @@ struct VkTable {
     PFN_vkDestroyShaderModule DestroyShaderModule;
     PFN_vkCreatePipelineCache CreatePipelineCache;
     PFN_vkDestroyPipelineCache DestroyPipelineCache;
+    PFN_vkGetPipelineCacheData GetPipelineCacheData;
     PFN_vkCreateGraphicsPipelines CreateGraphicsPipelines;
     PFN_vkDestroyPipeline DestroyPipeline;
     PFN_vkCreateCommandPool CreateCommandPool;
@@ -180,7 +182,8 @@ class VulkanRendererContext {
 public:
     VulkanRendererContext(ANativeWindow* window, int cWidth, int cHeight,
                           void* adrenotoolsHandle = nullptr,
-                          bool validationEnabled = false);
+                          bool validationEnabled = false,
+                          const std::string& cacheDirectory = {});
     ~VulkanRendererContext();
 
     void onSurfaceResized(int width, int height);
@@ -423,6 +426,8 @@ public:
     VkDevice         device;
     // Renderer-local cache; never shared across VkDevice or driver instances.
     VkPipelineCache rendererPipelineCache = VK_NULL_HANDLE;
+    std::string rendererCacheDirectory;
+    std::string rendererCacheFile;
     VkQueue          graphicsQueue;
     VkSwapchainKHR   swapchain   = VK_NULL_HANDLE;
     VkFormat         swapchainFmt;

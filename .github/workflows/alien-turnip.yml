@@ -49,9 +49,53 @@ jobs:
           lib=turnip_workdir/install/lib/libvulkan_freedreno.so
           test -s "$lib"
           test "$(git -C "$src" rev-parse HEAD)" = "$MESA_COMMIT"
-          readelf -h "$lib" | grep -q 'AArch64'
-          readelf -Ws "$lib" > driver-symbols.txt
-          grep -q 'vk_icdGetInstanceProcAddr' driver-symbols.txt
+          readelf -h "$lib" > driver-elf.txt
+          cat driver-elf.txt
+          grep -q 'AArch64' driver-elf.txt
+          readelf --dyn-syms --wide "$lib" > driver-symbols.txt
+          # Android HAL builds export HMI; desktop ICDs use vk_icdGetInstanceProcAddr.
+          grep -E ' (HMI|vk_icdGetInstanceProcAddr)(@[^ ]+)?
+          mkdir -p alien-driver alien-source
+          cp "$lib" alien-driver/
+          cp turnip_workdir/install/lib/meta.json alien-driver/
+          cp CREDITS.md LICENSE alien-source/
+          git archive --format=tar.gz --output="$PWD/alien-source/upstream-build-recipe.tar.gz" HEAD
+          git diff --binary HEAD > alien-source/build-recipe.patch
+          git -C "$src" archive --format=tar.gz --output="$PWD/alien-source/mesa-source.tar.gz" HEAD
+          git -C "$src" diff --binary HEAD > alien-source/mesa-applied.patch
+          git -C "$src" ls-files --others --exclude-standard > alien-source/mesa-extra-files.txt
+          if [ -s alien-source/mesa-extra-files.txt ]; then
+            tar -C "$src" -czf alien-source/mesa-extra-files.tar.gz -T alien-source/mesa-extra-files.txt
+          fi
+          git rev-parse HEAD > alien-source/recipe-commit.txt
+          echo "$MESA_COMMIT" > alien-source/mesa-commit.txt
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("alien-driver/meta.json")
+          m = json.loads(p.read_text())
+          original = m["name"]
+          m["name"] = "ALIEN Turnip Gen8 1"
+          m["description"] = f"ALIEN integration build of {original}; upstream patched Mesa; device compatibility not yet verified. " + m.get("description", "")
+          m["packageVersion"] = "ALIEN-1"
+          p.write_text(json.dumps(m, indent=2) + "\n")
+          PY
+          (cd alien-driver && zip -q ../ALIEN-Turnip-Gen8-1.zip libvulkan_freedreno.so meta.json)
+          unzip -tq ALIEN-Turnip-Gen8-1.zip
+          sha256sum ALIEN-Turnip-Gen8-1.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Turnip-Gen8-1
+          path: |
+            ALIEN-Turnip-Gen8-1.zip
+            SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Turnip-corresponding-source
+          path: alien-source/
+          if-no-files-found: error
+ driver-symbols.txt
+          test -s turnip_workdir/install/lib/meta.json
           mkdir -p alien-driver alien-source
           cp "$lib" alien-driver/
           cp turnip_workdir/install/lib/meta.json alien-driver/

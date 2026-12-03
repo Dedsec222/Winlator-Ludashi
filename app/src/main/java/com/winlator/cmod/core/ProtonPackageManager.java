@@ -22,6 +22,8 @@ import okhttp3.ResponseBody;
 
 public abstract class ProtonPackageManager {
     private static final String TAG = "ProtonPackageManager";
+    public static final String ALIEN_IDENTIFIER = "wine-12.0-1-arm64ec";
+    private static final String ALIEN_ASSET = "alien/wine-runtime.wcp.xz";
     public static final String DEFAULT_IDENTIFIER = "proton-11.0-7-arm64ec";
     private static final String RELEASE_BASE_URL = "https://github.com/Other-backup/winlator-imagefs/releases/download/protons-zst-latest/";
     private static final String RELEASE_NEW_BASE_URL = "https://github.com/Other-backup/winlator-imagefs-v2/releases/download/c/";
@@ -57,6 +59,7 @@ public abstract class ProtonPackageManager {
     }
 
     private static final List<PackageInfo> PACKAGES = Arrays.asList(
+            new PackageInfo(ALIEN_IDENTIFIER, "ALIEN Wine 12.0 ARM64EC (bundled)", ALIEN_ASSET, new long[]{0L}),
             new PackageInfo("proton-9.0-arm64ec", "Proton 9 arm64ec", "proton-wine-9.0-arm64ec.wcp",
                     new long[]{117648823L}, RELEASE_PNEW_BASE_URL + "proton-wine-9.0-arm64ec.wcp",
                     "0bf76071c02730defae8ac56ee768ddae38ba93aee16b7d10dcdc72ebe961ccb"),
@@ -80,6 +83,17 @@ public abstract class ProtonPackageManager {
         return new ArrayList<>(PACKAGES);
     }
 
+    public static List<PackageInfo> getPackages(Context context) {
+        List<PackageInfo> packages = getPackages();
+        try (InputStream ignored = context.getAssets().open(ALIEN_ASSET)) {
+            return packages;
+        } catch (Exception unavailable) {
+            if (!isInstalled(context, ALIEN_IDENTIFIER))
+                packages.removeIf(p -> ALIEN_IDENTIFIER.equals(p.identifier));
+            return packages;
+        }
+    }
+
     public static PackageInfo getPackage(String identifier) {
         for (PackageInfo packageInfo : PACKAGES)
             if (packageInfo.identifier.equals(identifier)) return packageInfo;
@@ -96,6 +110,10 @@ public abstract class ProtonPackageManager {
 
     public static boolean isInstalled(Context context, String identifier) {
         File installDir = getInstallDir(context, identifier);
+        if (ALIEN_IDENTIFIER.equals(identifier))
+            return new File(installDir, "bin/wine").isFile()
+                    && new File(installDir, "prefixPack.txz").isFile()
+                    && new File(installDir, "lib/wine/aarch64-windows/winevulkan.dll").isFile();
         File[] files = installDir.listFiles();
         return installDir.isDirectory() && files != null && files.length > 0;
     }
@@ -192,6 +210,30 @@ public abstract class ProtonPackageManager {
         catch (Exception e) {
             Log.e(TAG, "Unable to verify SHA-256 for " + file, e);
             return false;
+        }
+    }
+
+    public static synchronized boolean installBundledAlien(Context context, Callback<Integer> progress) {
+        if (isInstalled(context, ALIEN_IDENTIFIER)) return true;
+        File target = getInstallDir(context, ALIEN_IDENTIFIER);
+        if (target.exists()) return false; // Never overwrite an existing prefix/runtime directory.
+        File parent = target.getParentFile();
+        if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) return false;
+        File staging = null;
+        try {
+            staging = java.nio.file.Files.createTempDirectory(parent.toPath(), ".alien-wine-").toFile();
+            if (progress != null) progress.call(0);
+            if (!TarCompressorUtils.extract(TarCompressorUtils.Type.XZ, context, ALIEN_ASSET, staging)) return false;
+            if (!new File(staging, "bin/wine").isFile() || !new File(staging, "prefixPack.txz").isFile()
+                    || !new File(staging, "lib/wine/aarch64-windows/winevulkan.dll").isFile()) return false;
+            if (target.exists() || !staging.renameTo(target)) return false;
+            if (progress != null) progress.call(100);
+            return isInstalled(context, ALIEN_IDENTIFIER);
+        } catch (Exception e) {
+            Log.e(TAG, "Bundled ALIEN installation failed", e);
+            return false;
+        } finally {
+            if (staging != null && staging.exists()) FileUtils.delete(staging);
         }
     }
 

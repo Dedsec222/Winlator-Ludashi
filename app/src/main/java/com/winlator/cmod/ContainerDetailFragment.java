@@ -1459,7 +1459,7 @@ public class ContainerDetailFragment extends Fragment implements DXVKConfigDialo
         titleView.setTypeface(null, android.graphics.Typeface.BOLD);
         titleView.setPadding(dp(2), 0, 0, dp(4));
         list.addView(titleView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
-        for (ProtonPackageManager.PackageInfo packageInfo : ProtonPackageManager.getPackages()) {
+        for (ProtonPackageManager.PackageInfo packageInfo : ProtonPackageManager.getPackages(context)) {
             boolean installed = ProtonPackageManager.isInstalled(context, packageInfo.identifier);
             addReleaseProtonRow(list, sWineVersion, packageInfo, installed, () -> {
                 if (installed && isEditMode()) {
@@ -1581,8 +1581,14 @@ public class ContainerDetailFragment extends Fragment implements DXVKConfigDialo
         dialog.show(R.string.downloading_proton);
         CONTENT_IO_EXECUTOR.execute(() -> {
             File output = new File(getContext().getCacheDir(), packageInfo.identifier + ".tar.zst");
-            boolean downloaded = ProtonPackageManager.downloadPackage(packageInfo, output, progress -> requireActivity().runOnUiThread(() -> dialog.setProgress(progress)));
-            boolean installed = downloaded && ProtonPackageManager.installPackage(getContext(), packageInfo.identifier, output);
+            boolean installed;
+            if (ProtonPackageManager.ALIEN_IDENTIFIER.equals(packageInfo.identifier)) {
+                installed = ProtonPackageManager.installBundledAlien(getContext(),
+                        progress -> requireActivity().runOnUiThread(() -> dialog.setProgress(progress)));
+            } else {
+                boolean downloaded = ProtonPackageManager.downloadPackage(packageInfo, output, progress -> requireActivity().runOnUiThread(() -> dialog.setProgress(progress)));
+                installed = downloaded && ProtonPackageManager.installPackage(getContext(), packageInfo.identifier, output);
+            }
             requireActivity().runOnUiThread(() -> {
                 dialog.closeOnUiThread();
                 if (installed) {

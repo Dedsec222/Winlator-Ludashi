@@ -18,7 +18,7 @@ Java_com_winlator_cmod_widget_VulkanXServerView_nativeInit(
     JNIEnv* env, jobject ,
     jobject surface, jint w, jint h,
     jstring jDriverPath, jstring jLibraryName, jstring jNativeLibDir,
-    jboolean validationEnabled)
+    jboolean validationEnabled, jstring jCacheDirectory)
 {
     ANativeWindow* win = ANativeWindow_fromSurface(env, surface);
     if (!win) return 0;
@@ -48,10 +48,18 @@ Java_com_winlator_cmod_widget_VulkanXServerView_nativeInit(
         env->ReleaseStringUTFChars(jNativeLibDir, nld);
     }
 
+    std::string cacheDirectory;
+    if (jCacheDirectory) {
+        const char* value = env->GetStringUTFChars(jCacheDirectory, nullptr);
+        if (value) {
+            cacheDirectory = value;
+            env->ReleaseStringUTFChars(jCacheDirectory, value);
+        }
+    }
     try {
         return reinterpret_cast<jlong>(
             new VulkanRendererContext(win, w, h, adrenotoolsHandle,
-                                      validationEnabled == JNI_TRUE));
+                                      validationEnabled == JNI_TRUE, cacheDirectory));
     } catch (const std::exception& error) {
         __android_log_print(ANDROID_LOG_ERROR, "Winlator_Renderer",
                            "Vulkan renderer initialization failed: %s", error.what());

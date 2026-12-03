@@ -1,0 +1,51 @@
+name: ALIEN verified component staging
+on:
+  push:
+    branches: [alien-ludashi-integration]
+    paths: ['.github/workflows/alien-stage.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  stage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Download verified Wine and FEX build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p wine fex assets/alien
+          for run in 47072383316 47088942359; do
+            test "$(gh run view "$run" --repo "$GITHUB_REPOSITORY" --json conclusion --jq .conclusion)" = success
+          done
+          gh run download 47072383316 --repo "$GITHUB_REPOSITORY" --name proton-wine-arm64ec --dir wine
+          gh run download 47088942359 --repo "$GITHUB_REPOSITORY" --name FEXCore-2611.1-gn13-alien-1afd77d-0 --dir fex
+          runtime="$(find wine -name 'alien-wine-12.0-experimental-arm64ec.wcp.xz' -type f -print -quit)"
+          fexcore="$(find fex -name '*.wcp' -type f -print -quit)"
+          test -n "$runtime" && test -n "$fexcore"
+          tar -tJf "$runtime" > wine-contents.txt
+          tar -tJf "$fexcore" > fex-contents.txt
+          grep -Eq '(^|/)bin/wine$' wine-contents.txt
+          grep -Eq '(^|/)prefixPack.txz$' wine-contents.txt
+          grep -Eq '(^|/)winevulkan.dll$' wine-contents.txt
+          grep -Eq '(^|/)libarm64ecfex.dll$' fex-contents.txt
+          grep -Eq '(^|/)libwow64fex.dll$' fex-contents.txt
+          cp "$runtime" assets/alien/wine-runtime.wcp.xz
+          # Preserve the FEX WCP separately: its Unix-library ABI still needs device verification.
+          mkdir -p components
+          cp "$fexcore" components/alien-fex.wcp
+          sha256sum assets/alien/* components/* > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-staged-components
+          path: |
+            assets/
+            components/
+            SHA256SUMS
+            wine-contents.txt
+            fex-contents.txt
+          if-no-files-found: error
+          compression-level: 0
