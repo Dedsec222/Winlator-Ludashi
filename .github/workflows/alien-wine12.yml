@@ -117,7 +117,9 @@ jobs:
                   '    if (status)',
                   '    {',
                   '        ERR("ALIEN ' + name + ' Unix call failure: NTSTATUS=%#lx count=%u\\n", (unsigned long)status, (unsigned int)createInfoCount);',
-                  '        ExitProcess(3);',
+                  '        unsigned int i;',
+                  '        if (pPipelines) for (i = 0; i < createInfoCount; ++i) pPipelines[i] = VK_NULL_HANDLE;',
+                  '        return VK_ERROR_UNKNOWN;',
                   '    }',
                   '    {',
                   '        char trace[2];',
@@ -138,6 +140,14 @@ jobs:
           bash build-scripts/build-step0-autogen.sh
           grep -q 'ALIEN vkCreateComputePipelines Unix call failure' dlls/winevulkan/loader_thunks.c
           grep -q 'ALIEN vkCreateGraphicsPipelines Unix call failure' dlls/winevulkan/loader_thunks.c
+          python3 - <<'PY'
+          from pathlib import Path
+          s=Path('dlls/winevulkan/loader_thunks.c').read_text()
+          for name in ('vkCreateGraphicsPipelines','vkCreateComputePipelines'):
+              at=s.index('ALIEN '+name+' Unix call failure')
+              assert 'return VK_ERROR_UNKNOWN;' in s[at:at+550]
+              assert 'ExitProcess(3)' not in s[at:at+550]
+          PY
       
       - name: Cache wine-tools
         id: cache-wine-tools
