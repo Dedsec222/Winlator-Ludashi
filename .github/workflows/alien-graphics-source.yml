@@ -1,0 +1,68 @@
+name: ALIEN custom DXVK and VKD3D source builds
+on:
+  push:
+    branches: [alien-gta6-graphics-compat]
+    paths:
+      - '.github/workflows/alien-graphics-source.yml'
+      - '.github/scripts/alien-graphics-source*.py'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: ubuntu-24.04
+    container: archlinux/archlinux:base-devel
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: dxvk
+            repo: doitsujin/dxvk
+            ref: 1011dd97474a1c8c2608f3466429e4df45b36b7c
+          - kind: vkd3d
+            repo: HansKristian-Work/vkd3d-proton
+            ref: 16ff748bd71a8662ac993fdf66f79370357608c4
+    steps:
+      - name: Install upstream build dependencies
+        run: |
+          pacman -Syu --needed --noconfirm git meson mingw-w64-gcc glslang hwdata wine python curl
+          git config --global --add safe.directory '*'
+      - uses: actions/checkout@v4
+        with:
+          path: integration
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ matrix.repo }}
+          ref: ${{ matrix.ref }}
+          submodules: recursive
+          path: upstream
+          persist-credentials: false
+      - name: Apply source patches and compile x64
+        env:
+          KIND: ${{ matrix.kind }}
+        run: |
+          set -eu
+          python integration/.github/scripts/alien-graphics-source-patch.py "$KIND" upstream
+          mkdir -p output
+          git -C upstream diff --check
+          git -C upstream diff --binary > output/ALIEN-source.patch
+          test -s output/ALIEN-source.patch
+          git -C upstream rev-parse HEAD > output/upstream-commit.txt
+          git -C upstream submodule status --recursive > output/upstream-submodules.txt
+          dest="$PWD/compiled"
+          cd upstream
+          meson setup "$dest/build" --cross-file build-win64.txt --buildtype release --prefix "$dest" --bindir x64 --libdir x64
+          meson compile -C "$dest/build" -j 2
+          meson install -C "$dest/build" --skip-subprojects
+          cd ..
+          python integration/.github/scripts/alien-graphics-source-pack.py "$KIND" upstream compiled output
+          cp integration/.github/scripts/alien-graphics-source-patch.py output/
+          (cd output; sha256sum *.wcp > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-${{ matrix.kind }}-3.2-source-v1
+          path: output/
+          if-no-files-found: error
+          compression-level: 0
