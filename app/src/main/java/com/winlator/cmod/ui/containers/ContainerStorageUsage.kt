@@ -9,7 +9,8 @@ import java.nio.file.FileVisitResult
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 
-internal data class StorageUsage(val driveC: Long, val cache: Long, val total: Long)
+internal data class StorageUsage(val driveC: Long, val cache: Long, val total: Long,
+    val allocated: Long? = null, val largest: List<Pair<String, Long>> = emptyList())
 
 internal object ContainerStorageUsage {
     private data class Cached(val measuredAt: Long, val usage: StorageUsage)
@@ -27,11 +28,21 @@ internal object ContainerStorageUsage {
         var driveBytes = 0L
         var cacheBytes = 0L
         var total = 0L
+        var allocated = 0L
+        var allocationKnown = true
+        val inodeKeys = HashSet<Pair<Long, Long>>()
+        val largest = java.util.PriorityQueue<Pair<String, Long>>(compareBy { it.second })
         try {
             Files.walkFileTree(base, object : SimpleFileVisitor<Path>() {
                 override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
                     if (attrs.isRegularFile) {
                         total += attrs.size()
+                        try {
+                            val stat = android.system.Os.lstat(file.toString())
+                            if (inodeKeys.add(stat.st_dev to stat.st_ino)) allocated += stat.st_blocks * 512L
+                        } catch (_: Exception) { allocationKnown = false }
+                        largest.add(base.relativize(file).toString() to attrs.size())
+                        if (largest.size > 8) largest.poll()
                         if (file.startsWith(drive)) driveBytes += attrs.size()
                         if (file.startsWith(temp)) cacheBytes += attrs.size()
                     }
@@ -40,7 +51,8 @@ internal object ContainerStorageUsage {
                 override fun visitFileFailed(file: Path, error: IOException) = FileVisitResult.CONTINUE
             })
         } catch (_: IOException) { }
-        val usage = StorageUsage(driveBytes, cacheBytes, total)
+        val usage = StorageUsage(driveBytes, cacheBytes, total,
+            if (allocationKnown) allocated else null, largest.sortedByDescending { it.second })
         if (cache.size > 128) cache.clear()
         cache[key] = Cached(now, usage)
         return usage

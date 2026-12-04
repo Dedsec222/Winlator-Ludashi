@@ -508,6 +508,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         imageFs.setWinePath(wineInfo.path);
 
         ProcessHelper.removeAllDebugCallbacks();
+        // Keep a persistent diagnostic stream even if the guest exits before the UI can show an error.
+        enableWinlatorLogs |= com.winlator.cmod.core.ProtonPackageManager.ALIEN_IDENTIFIER.equals(wineVersion);
         if (enableLogs || enableWinlatorLogs) LogView.setFilename(getExecutable());
         if (enableLogs) {
             ProcessHelper.addDebugCallback(debugDialog = new DebugDialog(this));
@@ -725,11 +727,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             Executors.newSingleThreadExecutor().execute(() -> {
                 synchronized (startupLock) {
                     if (exiting.get()) return;
-                    setupWineSystemFiles();
                     try {
+                        setupWineSystemFiles();
                         extractGraphicsDriverFiles();
                     } catch (IllegalStateException error) {
-                        Log.e("OpenGLDriver", "Driver startup failed", error);
+                        Log.e("GraphicsStartup", "Graphics startup failed", error);
+                        if (winlatorLogcatLogger != null) winlatorLogcatLogger.call("Graphics startup failed: " + error);
                         runOnUiThread(() -> {
                             android.widget.Toast.makeText(this, error.getMessage(), android.widget.Toast.LENGTH_LONG).show();
                             exit();
@@ -1169,9 +1172,19 @@ public class XServerDisplayActivity extends AppCompatActivity {
             dxwrapper = dxvkWrapper + ";" + vkd3dWrapper + ";" + ddrawrapper;
         }
 
-        if (!dxwrapper.equals(container.getExtra("dxwrapper"))) {
+        boolean customAlien = dxwrapper.contains("alien-src");
+        String wrapperStamp = dxwrapper + (customAlien ? ";alien-validated-v2" : "");
+        boolean requiresApply = !wrapperStamp.equals(container.getExtra("dxwrapper"));
+        if (customAlien && !requiresApply) {
+            String[] wrappers = dxwrapper.split(";");
+            for (int i = 0; i < 2; i++) {
+                ContentProfile profile = contentsManager.getProfileByEntryName(wrappers[i]);
+                if (profile != null && !contentsManager.isContentApplied(profile)) requiresApply = true;
+            }
+        }
+        if (requiresApply) {
             extractDXWrapperFiles(dxwrapper);
-            container.putExtra("dxwrapper", dxwrapper);
+            container.putExtra("dxwrapper", wrapperStamp);
             containerDataChanged = true;
         }
 
@@ -1338,9 +1351,27 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         if (exiting.get()) return;
+        if ("1".equals(envVars.get("ALIEN_GTA6_COMPAT"))) {
+            // Opt-in only. Preserve explicit user settings and ensure pipeline bridge errors reach the log.
+            if (!envVars.has("ALIEN_VK_PIPELINE_TRACE")) envVars.put("ALIEN_VK_PIPELINE_TRACE", "1");
+            if (!envVars.has("VKD3D_DEBUG")) envVars.put("VKD3D_DEBUG", "warn");
+            if (!envVars.has("DXVK_LOG_LEVEL")) envVars.put("DXVK_LOG_LEVEL", "warn");
+            Log.i("ALIENGraphics", "DXVK=" + dxwrapperConfig.get("version") + " VKD3D="
+                    + dxwrapperConfig.get("vkd3dVersion") + " driver=" + graphicsDriverConfig.get("version")
+                    + " Vulkan=" + graphicsDriverConfig.get("vulkanVersion"));
+        }
         com.winlator.cmod.steam.SteamLaunch.apply(this, shortcut, envVars);
         guestProgramLauncherComponent.setEnvVars(envVars);
-        guestProgramLauncherComponent.setTerminationCallback((status) -> runOnUiThread(this::exit));
+        guestProgramLauncherComponent.setTerminationCallback((status) -> {
+            String report = "Guest process exit status=" + status;
+            Log.e("GuestExit", report);
+            if (winlatorLogcatLogger != null) winlatorLogcatLogger.call(report);
+            runOnUiThread(() -> {
+                if (!exiting.get() && status != 0) android.widget.Toast.makeText(this,
+                        report + " — see Winlator/logs", android.widget.Toast.LENGTH_LONG).show();
+                exit();
+            });
+        });
 
         environment.addComponent(guestProgramLauncherComponent);
 
@@ -3431,11 +3462,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
             ContentProfile dxvkProfile = contentsManager.getProfileByEntryName(dxvkWrapper);
             if (dxvkProfile != null) {
                 Log.d(TAG, "Applying user-defined DXVK content profile: " + dxvkWrapper);
-                contentsManager.applyContent(dxvkProfile);
+                if (!contentsManager.applyContent(dxvkProfile))
+                    throw new IllegalStateException("DXVK installation failed: " + dxvkWrapper);
             } else {
                 Log.d(TAG, "Extracting fallback DXVK .tzst archive: " + dxvkWrapper);
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "dxwrapper/" + dxvkWrapper + ".tzst",
-                        windowsDir, onExtractFileListener);
+                if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "dxwrapper/" + dxvkWrapper + ".tzst",
+                        windowsDir, onExtractFileListener))
+                    throw new IllegalStateException("DXVK archive missing or corrupt: " + dxvkWrapper);
 
                 if (compareVersion(dxvkWrapper, "2.4") < 0) {
                     Log.d(TAG, "Extracting d8vk as part of DXVK version " + dxvkWrapper);
@@ -3451,11 +3484,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 ContentProfile vkd3dProfile = contentsManager.getProfileByEntryName(vkd3dWrapper);
                 if (vkd3dProfile != null) {
                     Log.d(TAG, "Applying user-defined VKD3D content profile: " + vkd3dWrapper);
-                    contentsManager.applyContent(vkd3dProfile);
+                    if (!contentsManager.applyContent(vkd3dProfile))
+                        throw new IllegalStateException("VKD3D installation failed: " + vkd3dWrapper);
                 } else {
                     Log.d(TAG, "Extracting fallback VKD3D .tzst archive: " + vkd3dWrapper);
-                    TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this,
-                            "dxwrapper/" + vkd3dWrapper + ".tzst", windowsDir, onExtractFileListener);
+                    if (!TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this,
+                            "dxwrapper/" + vkd3dWrapper + ".tzst", windowsDir, onExtractFileListener))
+                        throw new IllegalStateException("VKD3D archive missing or corrupt: " + vkd3dWrapper);
                 }
             }
 
@@ -3475,6 +3510,19 @@ public class XServerDisplayActivity extends AppCompatActivity {
                         windowsDir, onExtractFileListener);
             }
 
+            if (dxwrapper.contains("alien-src")) {
+                // The source-built packages are x64 PE DLLs, not ARM64EC. Check the actual files
+                // Wine will find, instead of trusting an installed-component badge.
+                String[] required = vkd3dWrapper.contains("alien-src")
+                        ? new String[]{"dxgi.dll", "d3d12.dll", "d3d12core.dll"}
+                        : new String[]{"dxgi.dll"};
+                for (String name : required) {
+                    File dll = new File(windowsDir, "system32/" + name);
+                    if (!dll.isFile() || dll.length() < 64)
+                        throw new IllegalStateException("Missing graphics DLL: " + name);
+                    Log.i(TAG, "ALIEN graphics DLL " + name + " size=" + dll.length());
+                }
+            }
             Log.d(TAG, "Finished extraction of DXVK wrapper files, version: " + dxwrapper);
         } else if (dxwrapper.contains("wined3d")) {
             Log.d(TAG, "Restoring original DLL files for wined3d.");

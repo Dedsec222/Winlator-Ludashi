@@ -186,7 +186,11 @@ public class LogView extends View {
     }
 
     public static void setFilename(String file) {
-        fileName = file.substring(0, file.lastIndexOf("."));
+        if (file == null || file.isEmpty()) { fileName = "winlator"; return; }
+        String base = file.replace('\\', '/');
+        base = base.substring(base.lastIndexOf('/') + 1);
+        int dot = base.lastIndexOf('.');
+        fileName = (dot > 0 ? base.substring(0, dot) : base).replaceAll("[^a-zA-Z0-9._-]", "_");
     }
 
     public static File getLogFile(Context context) {

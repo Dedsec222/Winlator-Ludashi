@@ -16,8 +16,7 @@ public final class AlienGta6Profile {
         result.put("FEX_X87REDUCEDPRECISION", "0");
         result.put("FEX_SMCCHECKS", "mtrack");
         result.put("FEX_MULTIBLOCK", "1");
-        result.put("FEX_DYNAMICL1CACHE", "1");
-        result.put("FEX_DISABLEL2CACHE", "1");
+        // Preserve the selected FEX cache policy; forcing L2 off can increase translation churn.
         return result;
     }
 

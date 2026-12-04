@@ -61,10 +61,20 @@ object ContainerStorageDialog {
                             }
                             ThemedDialogScrollBody(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 if (sizes == null) CircularProgressIndicator(Modifier.size(28.dp))
-                                else listOf("Drive C:" to sizes!!.driveC, "Cache" to sizes!!.cache, "Total" to sizes!!.total).forEach { (label, bytes) ->
-                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                        Text(label)
-                                        Text(Formatter.formatFileSize(activity, bytes))
+                                else {
+                                    val usage = sizes!!
+                                    val rows = mutableListOf("Drive C:" to usage.driveC, "Cache" to usage.cache, "Logical total" to usage.total)
+                                    usage.allocated?.let { rows.add("Allocated files" to it) }
+                                    rows.forEach { (label, bytes) ->
+                                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                            Text(label)
+                                            Text(Formatter.formatFileSize(activity, bytes))
+                                        }
+                                    }
+                                    Text("Largest files (read-only)", style = MaterialTheme.typography.titleSmall)
+                                    usage.largest.forEach { (path, bytes) ->
+                                        Text(path + " — " + Formatter.formatFileSize(activity, bytes),
+                                            style = MaterialTheme.typography.bodySmall)
                                     }
                                 }
                             }
