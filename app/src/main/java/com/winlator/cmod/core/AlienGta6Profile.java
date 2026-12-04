@@ -21,6 +21,32 @@ public final class AlienGta6Profile {
         return result;
     }
 
+    /** Only a direct Darner shortcut with the explicit profile enabled is adjusted. */
+    public static boolean useGraphicsProfile(String enabled, String path) {
+        if (!"1".equals(enabled) || path == null) return false;
+        String normalized = path.replace('"', ' ').trim().replace('\\', '/');
+        String file = normalized.substring(normalized.lastIndexOf('/') + 1);
+        return "darner.exe".equalsIgnoreCase(file) || "alien-darner.exe".equalsIgnoreCase(file);
+    }
+
+    public static String selectVkd3d(String selected) {
+        return selected == null || selected.trim().isEmpty() || "None".equalsIgnoreCase(selected.trim())
+                ? "2.14.1" : selected;
+    }
+
+    /** DXVK 2.1+ supplies shared DXGI; keep explicit modern and custom selections. */
+    public static String selectDxvk(String selected) {
+        if (selected == null || selected.trim().isEmpty() || "None".equalsIgnoreCase(selected.trim())) return "2.3.1";
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(\\d+)\\.(\\d+)").matcher(selected);
+        if (m.find()) {
+            try {
+                int major = Integer.parseInt(m.group(1)), minor = Integer.parseInt(m.group(2));
+                if (major < 2 || (major == 2 && minor < 1)) return "2.3.1";
+            } catch (NumberFormatException ignored) { }
+        }
+        return selected;
+    }
+
     /** Conservative initial concurrency, not a live controller. Unknown RAM uses one worker. */
     public static int workerCount(String requested, long availableMiB, int logicalCpus) {
         int memoryLimit = availableMiB >= 6144 ? 4 : availableMiB >= 4096 ? 3

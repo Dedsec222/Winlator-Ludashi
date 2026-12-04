@@ -725,11 +725,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
             Executors.newSingleThreadExecutor().execute(() -> {
                 synchronized (startupLock) {
                     if (exiting.get()) return;
-                    setupWineSystemFiles();
                     try {
+                        setupWineSystemFiles();
                         extractGraphicsDriverFiles();
                     } catch (IllegalStateException error) {
-                        Log.e("OpenGLDriver", "Driver startup failed", error);
+                        Log.e("GraphicsStartup", "Graphics startup failed", error);
                         runOnUiThread(() -> {
                             android.widget.Toast.makeText(this, error.getMessage(), android.widget.Toast.LENGTH_LONG).show();
                             exit();
@@ -1132,6 +1132,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
             touchpadView.releasePointerCapture();
     }
 
+    private boolean useAlienGraphicsProfile() {
+        if (shortcut == null) return false;
+        EnvVars profile = new EnvVars(container.getEnvVars());
+        profile.putAll(shortcut.getExtra("envVars"));
+        profile.putAll(getOverrideEnvVars());
+        return com.winlator.cmod.core.AlienGta6Profile.useGraphicsProfile(
+                profile.get("ALIEN_GTA6_COMPAT"), shortcut.path);
+    }
+
     private void setupWineSystemFiles() {
         String imgVersion = String.valueOf(imageFs.getVersion());
         boolean containerDataChanged = false;
@@ -1142,6 +1151,20 @@ public class XServerDisplayActivity extends AppCompatActivity {
             containerDataChanged = true;
         }
 
+        boolean alienGraphics = useAlienGraphicsProfile();
+        if (alienGraphics) {
+            this.dxwrapper = "dxvk+vkd3d";
+            String oldDxvk = dxwrapperConfig.get("version");
+            String newDxvk = com.winlator.cmod.core.AlienGta6Profile.selectDxvk(oldDxvk);
+            String newVkd3d = com.winlator.cmod.core.AlienGta6Profile.selectVkd3d(dxwrapperConfig.get("vkd3dVersion"));
+            dxwrapperConfig.put("version", newDxvk);
+            dxwrapperConfig.put("vkd3dVersion", newVkd3d);
+            if (!newDxvk.equals(oldDxvk)) {
+                dxwrapperConfig.put("async", "0");
+                dxwrapperConfig.put("asyncCache", "0");
+            }
+            Log.i(TAG, "ALIEN D3D12 profile requested DXVK=" + newDxvk + " VKD3D=" + newVkd3d);
+        }
         String dxwrapper = this.dxwrapper;
 
         if (dxwrapper.contains("dxvk")) {
@@ -1169,9 +1192,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
             dxwrapper = dxvkWrapper + ";" + vkd3dWrapper + ";" + ddrawrapper;
         }
 
-        if (!dxwrapper.equals(container.getExtra("dxwrapper"))) {
+        String wrapperStamp = dxwrapper + (alienGraphics ? ";alien-validated-v1" : "");
+        if (!wrapperStamp.equals(container.getExtra("dxwrapper"))) {
+            // If extraction fails, do not record the requested configuration as installed.
             extractDXWrapperFiles(dxwrapper);
-            container.putExtra("dxwrapper", dxwrapper);
+            container.putExtra("dxwrapper", wrapperStamp);
             containerDataChanged = true;
         }
 
@@ -3431,11 +3456,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
             ContentProfile dxvkProfile = contentsManager.getProfileByEntryName(dxvkWrapper);
             if (dxvkProfile != null) {
                 Log.d(TAG, "Applying user-defined DXVK content profile: " + dxvkWrapper);
-                contentsManager.applyContent(dxvkProfile);
+                boolean applied = contentsManager.applyContent(dxvkProfile);
+                if (!applied && useAlienGraphicsProfile())
+                    throw new IllegalStateException("ALIEN DXVK install failed: " + dxvkWrapper);
             } else {
                 Log.d(TAG, "Extracting fallback DXVK .tzst archive: " + dxvkWrapper);
-                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "dxwrapper/" + dxvkWrapper + ".tzst",
+                boolean applied = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "dxwrapper/" + dxvkWrapper + ".tzst",
                         windowsDir, onExtractFileListener);
+                if (!applied && useAlienGraphicsProfile())
+                    throw new IllegalStateException("ALIEN DXVK archive missing or invalid: " + dxvkWrapper);
 
                 if (compareVersion(dxvkWrapper, "2.4") < 0) {
                     Log.d(TAG, "Extracting d8vk as part of DXVK version " + dxvkWrapper);
@@ -3451,11 +3480,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 ContentProfile vkd3dProfile = contentsManager.getProfileByEntryName(vkd3dWrapper);
                 if (vkd3dProfile != null) {
                     Log.d(TAG, "Applying user-defined VKD3D content profile: " + vkd3dWrapper);
-                    contentsManager.applyContent(vkd3dProfile);
+                    boolean applied = contentsManager.applyContent(vkd3dProfile);
+                    if (!applied && useAlienGraphicsProfile())
+                        throw new IllegalStateException("ALIEN VKD3D install failed: " + vkd3dWrapper);
                 } else {
                     Log.d(TAG, "Extracting fallback VKD3D .tzst archive: " + vkd3dWrapper);
-                    TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this,
+                    boolean applied = TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this,
                             "dxwrapper/" + vkd3dWrapper + ".tzst", windowsDir, onExtractFileListener);
+                    if (!applied && useAlienGraphicsProfile())
+                        throw new IllegalStateException("ALIEN VKD3D archive missing or invalid: " + vkd3dWrapper);
                 }
             }
 

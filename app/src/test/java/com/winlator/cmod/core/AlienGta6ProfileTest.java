@@ -2,6 +2,18 @@ package com.winlator.cmod.core;
 import org.junit.Test;
 import static org.junit.Assert.*;
 public class AlienGta6ProfileTest {
+    @Test public void selectsD3d12OnlyForOptedInDarnerShortcut() {
+        assertTrue(AlienGta6Profile.useGraphicsProfile("1", "D:\\Games\\darner.exe"));
+        assertTrue(AlienGta6Profile.useGraphicsProfile("1", "/games/ALIEN-DARNER.EXE"));
+        assertFalse(AlienGta6Profile.useGraphicsProfile("0", "darner.exe"));
+        assertFalse(AlienGta6Profile.useGraphicsProfile("1", "GTA5.exe"));
+        assertEquals("2.14.1", AlienGta6Profile.selectVkd3d("None"));
+        assertEquals("custom-vkd3d", AlienGta6Profile.selectVkd3d("custom-vkd3d"));
+        assertEquals("2.3.1", AlienGta6Profile.selectDxvk("1.10.3"));
+        assertEquals("2.3.1", AlienGta6Profile.selectDxvk("2.0"));
+        assertEquals("2.1", AlienGta6Profile.selectDxvk("2.1"));
+        assertEquals("2.7-custom", AlienGta6Profile.selectDxvk("2.7-custom"));
+    }
     @Test public void capsWorkersByMemoryAndCpu() {
         assertEquals(1, AlienGta6Profile.workerCount("auto", 0, 8));
         assertEquals(2, AlienGta6Profile.workerCount("auto", 3000, 8));
