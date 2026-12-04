@@ -39,7 +39,8 @@ internal object ContainerStorageUsage {
                         total += attrs.size()
                         try {
                             val stat = android.system.Os.lstat(file.toString())
-                            if (inodeKeys.add(stat.st_dev to stat.st_ino)) allocated += stat.st_blocks * 512L
+                            if (stat.st_ino <= 0L || stat.st_blocks < 0L) allocationKnown = false
+                            else if (inodeKeys.add(stat.st_dev to stat.st_ino)) allocated += stat.st_blocks * 512L
                         } catch (_: Exception) { allocationKnown = false }
                         largest.add(base.relativize(file).toString() to attrs.size())
                         if (largest.size > 8) largest.poll()

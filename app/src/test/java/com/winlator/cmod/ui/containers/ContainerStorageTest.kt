@@ -30,7 +30,13 @@ class ContainerStorageTest {
         val outside = temp.newFolder("shared")
         File(outside, "other-game").writeBytes(ByteArray(1000))
         Files.createSymbolicLink(File(drive, "shared").toPath(), outside.toPath())
-        assertEquals(StorageUsage(123, 45, 175), ContainerStorageUsage.measure(root))
+        val usage = ContainerStorageUsage.measure(root)
+        assertEquals(123L, usage.driveC)
+        assertEquals(45L, usage.cache)
+        assertEquals(175L, usage.total)
+        assertEquals(listOf(".wine/drive_c/game.dat" to 123L, ".cache/shader" to 45L,
+            "metadata" to 7L), usage.largest)
+        assertTrue(usage.allocated == null || usage.allocated!! >= 0L)
     }
 
     @Test fun missingRootReturnsZeroUsage() {
