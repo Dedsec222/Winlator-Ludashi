@@ -1,0 +1,31 @@
+name: ALIEN Wine storage audit and slim candidate
+on:
+  push:
+    branches: [alien-gta6-graphics-compat]
+    paths: ['.github/workflows/alien-wine-storage-audit.yml', '.github/scripts/alien-wine-storage-audit.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Audit exact shipped Wine runtime and test debug stripping
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y llvm
+          gh run download 47092075466 --name ALIEN-staged-components --dir staged
+          (cd staged; sha256sum -c SHA256SUMS)
+          python3 .github/scripts/alien-wine-storage-audit.py staged/assets/alien/wine-runtime.wcp.xz output
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Wine-storage-audit
+          path: output/
+          if-no-files-found: error
+          compression-level: 0
