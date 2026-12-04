@@ -1,0 +1,32 @@
+name: ALIEN WCP directory repair
+on:
+  push:
+    branches: [alien-gta6-graphics-compat]
+    paths: ['.github/workflows/alien-wcp-repair.yml', '.github/scripts/alien-wcp-repair.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  repack:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recover already compiled source packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh run download 47407511302 --name ALIEN-dxvk-3.2-source-v1 --dir original/dxvk
+          gh run download 47407511302 --name ALIEN-vkd3d-3.2-source-v1 --dir original/vkd3d
+          for kind in dxvk vkd3d; do
+            (cd "original/$kind"; sha256sum -c SHA256SUMS)
+            python3 .github/scripts/alien-wcp-repair.py "original/$kind/ALIEN-$kind-3.2-source-v1.wcp" "output/ALIEN-$kind-3.2-source-v1-fixed.wcp"
+          done
+          (cd output; sha256sum *.wcp > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-source-v1-WCP-fixed
+          path: output/
+          if-no-files-found: error
+          compression-level: 0

@@ -27,7 +27,13 @@ def add(tar, name, data):
     info.size = len(data)
     info.mode = 0o644
     tar.addfile(info, io.BytesIO(data))
-with tarfile.open(target,"w:xz",preset=3) as tar:
+with tarfile.open(target,"w:xz",preset=3,format=tarfile.USTAR_FORMAT) as tar:
+    # Android TarCompressorUtils creates directories only on explicit TAR entries.
+    for directory in ("x64", "licenses"):
+        info = tarfile.TarInfo(directory)
+        info.type = tarfile.DIRTYPE
+        info.mode = 0o755
+        tar.addfile(info)
     add(tar,"profile.json",json.dumps(profile,indent=2).encode())
     for n,data in sorted(dlls.items()):
         add(tar,"x64/"+n,data)
