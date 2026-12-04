@@ -1,0 +1,108 @@
+name: ALIEN Turnip Gen8 V2 strict KGSL build
+on:
+  push:
+    branches: [alien-gta6-graphics-compat]
+    paths: ['.github/workflows/alien-turnip-v2.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  turnip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout audited Android Turnip build recipe
+        uses: actions/checkout@v4
+        with:
+          repository: StevenMXZ/Adreno-Tools-Drivers
+          ref: e0d2d9098bcc775fcc3b745dce90f7ff469c89e1
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build unzip flex bison git perl python3-pip glslang-tools curl zip pkg-config python3-yaml
+          python3 -m pip install --break-system-packages meson mako
+      - name: Resolve immutable Mesa source revision
+        run: |
+          set -euo pipefail
+          # Pin the exact revision from the initial build log.
+          sha=64124d0257bd871af414b6c907c0a1b2862655e6
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "MESA_COMMIT=$sha" >> "$GITHUB_ENV"
+      - name: Exclude unrelated A6xx-only experimental workaround
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("build_turnip.sh")
+          s = p.read_text()
+          line = "    apply_patch a6xx/0001-tu-a6xx-disable-d32s8-lrz-fast-clear.patch\n"
+          assert s.count(line) == 1
+          p.write_text(s.replace(line, "", 1))
+          PY
+      - name: Prevent Gen8 abandoned context waits from being reported as successful
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("patches/a6xx/0002-kgsl-context-recovery.patch")
+          s = p.read_text()
+          old = "return fd_dev_gen(&device->physical_device->dev_id) == 6 || fd_dev_gen(&device->physical_device->dev_id) == 8;"
+          assert s.count(old) == 1
+          p.write_text(s.replace(old, "return fd_dev_gen(&device->physical_device->dev_id) == 6;"))
+          PY
+      - name: Build patched KGSL Android Vulkan driver
+        run: bash build_turnip.sh
+      - name: Validate and package ALIEN driver
+        run: |
+          set -euo pipefail
+          src=turnip_workdir/mesa
+          lib=turnip_workdir/install/lib/libvulkan_freedreno.so
+          test -s "$lib"
+          grep -Fq "return fd_dev_gen(&device->physical_device->dev_id) == 6;" "$src/src/freedreno/vulkan/tu_knl_kgsl.cc"
+          test "$(git -C "$src" rev-parse HEAD)" = "$MESA_COMMIT"
+          readelf -h "$lib" > driver-elf.txt
+          cat driver-elf.txt
+          grep -q 'AArch64' driver-elf.txt
+          readelf --dyn-syms --wide "$lib" > driver-symbols.txt
+          # Android HAL builds export HMI; desktop ICDs use vk_icdGetInstanceProcAddr.
+          grep -E ' (HMI|vk_icdGetInstanceProcAddr)(@[^ ]+)?$' driver-symbols.txt
+          test -s turnip_workdir/install/lib/meta.json
+          mkdir -p alien-driver alien-source
+          cp "$lib" alien-driver/
+          cp turnip_workdir/install/lib/meta.json alien-driver/
+          cp CREDITS.md LICENSE alien-source/
+          git archive --format=tar.gz --output="$PWD/alien-source/upstream-build-recipe.tar.gz" HEAD
+          git diff --binary HEAD > alien-source/build-recipe.patch
+          git -C "$src" archive --format=tar.gz --output="$PWD/alien-source/mesa-source.tar.gz" HEAD
+          git -C "$src" diff --binary HEAD > alien-source/mesa-applied.patch
+          git -C "$src" ls-files --others --exclude-standard > alien-source/mesa-extra-files.txt
+          if [ -s alien-source/mesa-extra-files.txt ]; then
+            tar -C "$src" -czf alien-source/mesa-extra-files.tar.gz -T alien-source/mesa-extra-files.txt
+          fi
+          git rev-parse HEAD > alien-source/recipe-commit.txt
+          echo "$MESA_COMMIT" > alien-source/mesa-commit.txt
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("alien-driver/meta.json")
+          m = json.loads(p.read_text())
+          original = m["name"]
+          m["name"] = "ALIEN Turnip Gen8 2"
+          m["description"] = f"ALIEN integration build of {original}; Gen8 strict KGSL error handling; device compatibility not yet verified. " + m.get("description", "")
+          m["packageVersion"] = "ALIEN-2"
+          p.write_text(json.dumps(m, indent=2) + "\n")
+          PY
+          (cd alien-driver && zip -q ../ALIEN-Turnip-Gen8-2.zip libvulkan_freedreno.so meta.json)
+          unzip -tq ALIEN-Turnip-Gen8-2.zip
+          sha256sum ALIEN-Turnip-Gen8-2.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Turnip-Gen8-2
+          path: |
+            ALIEN-Turnip-Gen8-2.zip
+            SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Turnip-V2-corresponding-source
+          path: alien-source/
+          if-no-files-found: error
