@@ -1,0 +1,57 @@
+name: ALIEN Darner Render Recovery V2
+on:
+  push:
+    branches: [alien-gta6-graphics-compat]
+    paths: ['.github/workflows/alien-render-v2.yml', '.github/scripts/alien-darner-render-v2.py']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  darner:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: integration
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: tyr0nsur/Darner
+          ref: 9ad92827c1456b7f555232a7cfc0eaf57f7515da
+          path: darner
+          persist-credentials: false
+          submodules: recursive
+      - name: Apply source-pinned shader preload changes
+        run: python integration/.github/scripts/alien-darner-patch.py darner
+      - name: Apply mobile render recovery changes
+        run: python integration/.github/scripts/alien-darner-render-v2.py darner
+      - name: Test preload selection and compile
+        working-directory: darner
+        run: |
+          rustup show
+          cargo test --locked -p darner --bin darner --target x86_64-pc-windows-msvc preload_
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo test --locked -p darner-gpu --lib --target x86_64-pc-windows-msvc alien_mobile_worker_budget_counts_every_worker
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo build --locked --release -p darner --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Package executable and corresponding source
+        working-directory: darner
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          New-Item -ItemType Directory -Force ../alien-darner | Out-Null
+          Copy-Item target/x86_64-pc-windows-msvc/release/darner.exe ../alien-darner/darner.exe
+          Copy-Item LICENSE ../alien-darner/
+          git diff --binary --output=../alien-darner/alien-darner.patch HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git archive --format=zip --output=../alien-darner/upstream-source.zip HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git rev-parse HEAD | Set-Content ../alien-darner/upstream-commit.txt
+          (Get-FileHash ../alien-darner/darner.exe -Algorithm SHA256).Hash | Set-Content ../alien-darner/darner-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Darner-render-recovery-v2
+          path: alien-darner/
+          if-no-files-found: error
