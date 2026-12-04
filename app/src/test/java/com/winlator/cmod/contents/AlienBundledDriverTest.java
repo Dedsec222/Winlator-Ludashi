@@ -19,12 +19,16 @@ public class AlienBundledDriverTest {
         if ("alien-ludashi-integration".equals(System.getenv("GITHUB_REF_NAME")))
             assertTrue("ALIEN driver asset missing", manager.isFromResources(id));
         else Assume.assumeTrue(manager.isFromResources(id));
+        assertTrue(manager.enumerateBundledDriverIds().contains(id));
         assertEquals("libvulkan_freedreno.so", manager.ensureDriverLibrary(id));
+        assertTrue(manager.isBundledDriverInstalled(id));
         assertEquals("ALIEN Turnip Gen8 V1", manager.getDisplayName(id));
         assertTrue(manager.enumerateRendererDrivers().contains(id));
         assertTrue(manager.enumerateAvailableDrivers().contains(id));
         File library = new File(manager.getDriverPath(id), "libvulkan_freedreno.so");
         assertTrue(library.delete());
+        assertTrue(manager.enumerateBundledDriverIds().contains(id));
+        assertFalse(manager.isBundledDriverInstalled(id));
         assertEquals("libvulkan_freedreno.so", manager.ensureDriverLibrary(id));
         assertTrue(library.length() > 64);
     }

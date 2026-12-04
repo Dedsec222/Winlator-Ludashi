@@ -84,6 +84,9 @@ public class OnboardingActivity extends AppCompatActivity {
 
     private final OkHttpClient http = new OkHttpClient();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final ExecutorService network = Executors.newFixedThreadPool(2);
+    private static final String CACHE_REMOTE = "catalog_remote_profiles_v1";
+    private static final String CACHE_FREEDRENO = "catalog_freedreno_v1";
     private final ArrayList<ComponentItem> catalog = new ArrayList<>();
     private final ArrayList<RemoteDriverCatalog.Entry> remoteDrivers = new ArrayList<>();
 
@@ -132,6 +135,8 @@ public class OnboardingActivity extends AppCompatActivity {
                     public void onInstall(@NonNull String componentId) {
                         ComponentItem item = findComponent(componentId);
                         if (item != null) installComponent(item);
+                        else if (componentId.startsWith("bundled-driver:"))
+                            installBundledDriver(componentId.substring("bundled-driver:".length()));
                         else if (componentId.startsWith("remote-driver:")) installRemoteDriver(componentId);
                     }
 
@@ -189,6 +194,14 @@ public class OnboardingActivity extends AppCompatActivity {
                 }
         );
 
+        // Populate local and bundled rows before attempting any network request.
+        String cachedProfiles = preferences.getString(CACHE_REMOTE, "");
+        if (!cachedProfiles.isEmpty()) contentsManager.setRemoteProfiles(cachedProfiles);
+        String cachedFreedreno = preferences.getString(CACHE_FREEDRENO, "");
+        if (cachedFreedreno.isEmpty()) cachedFreedreno = RemoteDriverCatalog.bundledReleaseSnapshot(this, "freedreno");
+        if (!cachedFreedreno.isEmpty()) contentsManager.setFreedrenoReleases(cachedFreedreno);
+        rebuildCatalog();
+        remoteDrivers.addAll(RemoteDriverCatalog.loadCached(this));
         syncComposeCatalog();
         loadCatalog();
         loadRemoteDrivers();
@@ -197,6 +210,7 @@ public class OnboardingActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        network.shutdownNow();
         io.shutdownNow();
         super.onDestroy();
     }
@@ -281,30 +295,40 @@ public class OnboardingActivity extends AppCompatActivity {
         });
     }
 
+    private String fetchCatalog(String url) {
+        try (Response response = http.newCall(new Request.Builder().url(url).build()).execute()) {
+            if (response.isSuccessful() && response.body() != null) {
+                String json = response.body().string();
+                if (new org.json.JSONArray(json).length() > 0) return json;
+            }
+            android.util.Log.w("OnboardingActivity", "Catalog unavailable: " + url + " HTTP " + response.code());
+        } catch (Exception error) {
+            android.util.Log.w("OnboardingActivity", "Unable to load catalog " + url, error);
+        }
+        return null;
+    }
+
     private void loadCatalog() {
-        io.execute(() -> {
-            try {
-                String url = preferences.getString("downloadable_contents_url", ContentsManager.REMOTE_PROFILES);
-                try (Response response = http.newCall(new Request.Builder().url(url).build()).execute()) {
-                    if (response.isSuccessful() && response.body() != null) {
-                        contentsManager.setRemoteProfiles(response.body().string());
-                    }
+        network.execute(() -> {
+            String profiles = fetchCatalog(preferences.getString("downloadable_contents_url", ContentsManager.REMOTE_PROFILES));
+            String freedreno = fetchCatalog(ContentsManager.FREEDRENO_RELEASES);
+            if (isDestroyed() || io.isShutdown()) return;
+            io.execute(() -> {
+                if (profiles != null) {
+                    contentsManager.setRemoteProfiles(profiles);
+                    preferences.edit().putString(CACHE_REMOTE, profiles).apply();
                 }
-            } catch (Exception ignored) {
-            }
-            try (Response response = http.newCall(new Request.Builder()
-                    .url(ContentsManager.FREEDRENO_RELEASES).build()).execute()) {
-                if (response.isSuccessful() && response.body() != null) {
-                    contentsManager.setFreedrenoReleases(response.body().string());
+                if (freedreno != null) {
+                    contentsManager.setFreedrenoReleases(freedreno);
+                    preferences.edit().putString(CACHE_FREEDRENO, freedreno).apply();
                 }
-            } catch (Exception error) {
-                android.util.Log.w("OnboardingActivity", "Unable to load Freedreno releases", error);
-            }
-            contentsManager.syncContents();
-            rebuildCatalog();
-            runOnUiThread(() -> {
-                syncComposeCatalog();
-                maybeAutoInstall();
+                contentsManager.syncContents();
+                rebuildCatalog();
+                runOnUiThread(() -> {
+                    if (isDestroyed()) return;
+                    syncComposeCatalog();
+                    maybeAutoInstall();
+                });
             });
         });
     }
@@ -439,6 +463,14 @@ public class OnboardingActivity extends AppCompatActivity {
         }
 
         Set<String> existingDrivers = new HashSet<>();
+        for (String id : adrenotoolsManager.enumerateBundledDriverIds()) {
+            boolean installed = adrenotoolsManager.isBundledDriverInstalled(id);
+            String label = adrenotoolsManager.getDisplayName(id);
+            ui.add(new OnboardingComponent(
+                    "bundled-driver:" + id, "AdrenoTools", label + " (bundled)",
+                    installed, false, false, null, false, false));
+            existingDrivers.add(label.toLowerCase(Locale.ENGLISH));
+        }
         for (String id : adrenotoolsManager.enumarateInstalledDrivers()) {
             String label = adrenotoolsManager.getDriverName(id) + " " + adrenotoolsManager.getDriverVersion(id);
             ui.add(new OnboardingComponent(
@@ -485,6 +517,7 @@ public class OnboardingActivity extends AppCompatActivity {
                     postInstallProgress("Installing " + displayName, 72);
                     new com.winlator.cmod.contents.OpenGLDriverManager(this).install(Uri.fromFile(archive));
                     contentsManager.syncContents();
+                    if (!isInstalled(item.profile)) throw new IOException("Freedreno installation did not register the expected profile");
                     rebuildCatalog();
                     postInstallProgress("Installed " + displayName, 100);
                     runOnUiThread(() -> finishInstall(id, null));
@@ -513,7 +546,7 @@ public class OnboardingActivity extends AppCompatActivity {
             boolean bundled = ProtonPackageManager.isBundledPackage(packageInfo);
             postInstallProgress((bundled ? "Installing bundled " : "Preparing ") + item.name, -1);
             boolean installed = ProtonPackageManager.installRuntime(this, packageInfo,
-                    progress -> postInstallProgress((bundled ? "Installing bundled " : "Installing ") + item.name,
+                    progress -> postInstallProgress((bundled ? "Extracting / validating " : "Installing ") + item.name,
                             progress >= 100 && !bundled ? -1 : progress));
             if (installed) rebuildCatalog();
             final boolean success = installed;
@@ -697,14 +730,28 @@ public class OnboardingActivity extends AppCompatActivity {
         });
     }
 
-    private void loadRemoteDrivers() {
+    private void installBundledDriver(String id) {
+        if (installBusy || !adrenotoolsManager.isFromResources(id)) return;
+        String componentId = "bundled-driver:" + id;
+        installBusy = true;
+        composeController.setInstallBusy(componentId, true);
+        composeController.updateInstallProgress("Extracting bundled " + adrenotoolsManager.getDisplayName(id), -1);
         io.execute(() -> {
+            boolean installed = !adrenotoolsManager.ensureDriverLibrary(id).isEmpty();
+            runOnUiThread(() -> finishInstall(componentId, installed ? null :
+                    "Bundled driver extraction or validation failed: " + id));
+        });
+    }
+
+    private void loadRemoteDrivers() {
+        network.execute(() -> {
             List<RemoteDriverCatalog.Entry> loaded = RemoteDriverCatalog.load(this);
             synchronized (remoteDrivers) {
                 remoteDrivers.clear();
                 remoteDrivers.addAll(loaded);
             }
             runOnUiThread(() -> {
+                if (isDestroyed()) return;
                 syncComposeCatalog();
                 maybeAutoInstall();
             });

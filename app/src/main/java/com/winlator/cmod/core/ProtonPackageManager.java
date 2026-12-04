@@ -242,14 +242,22 @@ public abstract class ProtonPackageManager {
     public static synchronized boolean installBundledAlien(Context context, Callback<Integer> progress) {
         if (isInstalled(context, ALIEN_IDENTIFIER)) return true;
         File target = getInstallDir(context, ALIEN_IDENTIFIER);
-        if (target.exists()) return false; // Never overwrite an existing prefix/runtime directory.
+        // Never overwrite a runtime referenced by an existing container.
+        if (target.exists() && WineRuntimeGuard.isInUse(context, ALIEN_IDENTIFIER)) {
+            Log.e(TAG, "Incomplete ALIEN runtime is referenced by a container; preserving it");
+            return false;
+        }
         File parent = target.getParentFile();
         if (parent == null || (!parent.isDirectory() && !parent.mkdirs())) return false;
         File staging = null;
+        File backup = null;
         try {
             staging = java.nio.file.Files.createTempDirectory(parent.toPath(), ".alien-wine-").toFile();
             if (progress != null) progress.call(0);
-            if (!TarCompressorUtils.extract(TarCompressorUtils.Type.XZ, context, ALIEN_ASSET, staging)) {
+            if (!TarCompressorUtils.extractAssetWithProgress(TarCompressorUtils.Type.XZ, context,
+                    ALIEN_ASSET, staging, value -> {
+                        if (progress != null) progress.call(value < 0 ? -1 : Math.min(95, value * 95 / 100));
+                    })) {
                 Log.e(TAG, "Unable to extract bundled ALIEN archive");
                 return false;
             }
@@ -260,13 +268,29 @@ public abstract class ProtonPackageManager {
                     return false;
                 }
             }
-            if (target.exists() || !staging.renameTo(target)) return false;
-            if (progress != null) progress.call(100);
-            return isInstalled(context, ALIEN_IDENTIFIER);
+            if (progress != null) progress.call(97);
+            if (target.exists()) {
+                if (WineRuntimeGuard.isInUse(context, ALIEN_IDENTIFIER)) return false;
+                backup = new File(parent, ".alien-wine-incomplete-" + System.nanoTime());
+                if (!target.renameTo(backup)) {
+                    Log.e(TAG, "Cannot preserve incomplete ALIEN runtime at " + target);
+                    return false;
+                }
+            }
+            if (!staging.renameTo(target)) {
+                Log.e(TAG, "Cannot publish validated ALIEN runtime at " + target);
+                return false;
+            }
+            boolean installed = isInstalled(context, ALIEN_IDENTIFIER);
+            if (installed && progress != null) progress.call(100);
+            if (backup != null) Log.w(TAG, "Previous incomplete runtime preserved at " + backup);
+            return installed;
         } catch (Exception e) {
             Log.e(TAG, "Bundled ALIEN installation failed", e);
             return false;
         } finally {
+            if (backup != null && backup.exists() && !target.exists() && !backup.renameTo(target))
+                Log.e(TAG, "Unable to restore incomplete runtime; preserved at " + backup);
             if (staging != null && staging.exists()) FileUtils.delete(staging);
         }
     }

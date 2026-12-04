@@ -210,19 +210,32 @@ public class AdrenotoolsManager {
         return driversList;
     }
 
+    /** Discover packaged drivers without doing archive extraction on the UI thread. */
+    public ArrayList<String> enumerateBundledDriverIds() {
+        ArrayList<String> ids = new ArrayList<>();
+        for (String id : mContext.getResources().getStringArray(
+                com.winlator.cmod.R.array.wrapper_graphics_driver_version_entries)) {
+            if (!"System".equalsIgnoreCase(id) && isFromResources(id) && !ids.contains(id))
+                ids.add(id);
+        }
+        if (isFromResources(ALIEN_DRIVER_ID) && !ids.contains(ALIEN_DRIVER_ID))
+            ids.add(ALIEN_DRIVER_ID);
+        return ids;
+    }
+
+    public boolean isBundledDriverInstalled(String id) {
+        if (!isFromResources(id)) return false;
+        File directory = new File(adrenotoolsContentDir, id);
+        if (ALIEN_DRIVER_ID.equals(id)) return validAlienDriver(directory);
+        String library = getLibraryName(id);
+        return !library.isEmpty() && new File(directory, library).isFile();
+    }
+
     public ArrayList<String> enumerateRendererDrivers() {
         ArrayList<String> driversList = new ArrayList<>();
-        String[] bundledDrivers = mContext.getResources().getStringArray(
-                com.winlator.cmod.R.array.wrapper_graphics_driver_version_entries);
-
-        for (String id : bundledDrivers) {
-            if (!id.equalsIgnoreCase("System") && isFromResources(id) && !driversList.contains(id)
-                    && !ensureDriverLibrary(id).isEmpty())
-                driversList.add(id);
+        for (String id : enumerateBundledDriverIds()) {
+            if (!ensureDriverLibrary(id).isEmpty()) driversList.add(id);
         }
-        // Explicitly discover ALIEN even if a localized resource list changes.
-        if (isFromResources(ALIEN_DRIVER_ID) && !ensureDriverLibrary(ALIEN_DRIVER_ID).isEmpty()
-                && !driversList.contains(ALIEN_DRIVER_ID)) driversList.add(ALIEN_DRIVER_ID);
         for (String id : enumarateInstalledDrivers()) {
             if (!driversList.contains(id) && !ensureDriverLibrary(id).isEmpty()) driversList.add(id);
         }

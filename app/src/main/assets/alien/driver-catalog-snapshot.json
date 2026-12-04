@@ -1,0 +1,98 @@
+{
+  "freedreno": [
+    {
+      "name": "Freedreno DRI3 26.3.0-R7 (3154e92)",
+      "tag_name": "freedreno-dri3-3154e92-11-1",
+      "assets": [
+        {
+          "name": "Freedreno-DRI3-3154e92.zip",
+          "browser_download_url": "https://github.com/StevenMXZ/Freedreno/releases/download/freedreno-dri3-3154e92-11-1/Freedreno-DRI3-3154e92.zip"
+        }
+      ]
+    },
+    {
+      "name": "Freedreno DRI3 26.3.0-R6 (dfa64af)",
+      "tag_name": "freedreno-dri3-dfa64af-10-1",
+      "assets": [
+        {
+          "name": "Freedreno-DRI3-dfa64af.zip",
+          "browser_download_url": "https://github.com/StevenMXZ/Freedreno/releases/download/freedreno-dri3-dfa64af-10-1/Freedreno-DRI3-dfa64af.zip"
+        }
+      ]
+    },
+    {
+      "name": "Freedreno DRI3 26.3.0-R2 (0b91a3c)",
+      "tag_name": "freedreno-dri3-0b91a3c-6-1",
+      "assets": [
+        {
+          "name": "Freedreno-DRI3-0b91a3c.zip",
+          "browser_download_url": "https://github.com/StevenMXZ/Freedreno/releases/download/freedreno-dri3-0b91a3c-6-1/Freedreno-DRI3-0b91a3c.zip"
+        }
+      ]
+    }
+  ],
+  "https://api.github.com/repos/whitebelyash/AdrenoToolsDrivers/releases": [
+    {
+      "name": "Mainline Turnip v32",
+      "tag_name": "tu_v32",
+      "assets": [
+        {
+          "name": "mainline-turnip-sync-V32.zip",
+          "browser_download_url": "https://github.com/whitebelyash/AdrenoToolsDrivers/releases/download/tu_v32/mainline-turnip-sync-V32.zip"
+        },
+        {
+          "name": "mainline-turnip-V32.zip",
+          "browser_download_url": "https://github.com/whitebelyash/AdrenoToolsDrivers/releases/download/tu_v32/mainline-turnip-V32.zip"
+        }
+      ]
+    },
+    {
+      "name": "Mainline Turnip v31",
+      "tag_name": "tu_v31",
+      "assets": [
+        {
+          "name": "mainline-turnip-sync-V31.zip",
+          "browser_download_url": "https://github.com/whitebelyash/AdrenoToolsDrivers/releases/download/tu_v31/mainline-turnip-sync-V31.zip"
+        },
+        {
+          "name": "mainline-turnip-V31.zip",
+          "browser_download_url": "https://github.com/whitebelyash/AdrenoToolsDrivers/releases/download/tu_v31/mainline-turnip-V31.zip"
+        }
+      ]
+    },
+    {
+      "name": "Mainline Turnip v30",
+      "tag_name": "tu_v30",
+      "assets": [
+        {
+          "name": "mainline-turnip-sync-V30.zip",
+          "browser_download_url": "https://github.com/whitebelyash/AdrenoToolsDrivers/releases/download/tu_v30/mainline-turnip-sync-V30.zip"
+        },
+        {
+          "name": "mainline-turnip-V30.zip",
+          "browser_download_url": "https://github.com/whitebelyash/AdrenoToolsDrivers/releases/download/tu_v30/mainline-turnip-V30.zip"
+        }
+      ]
+    }
+  ],
+  "https://api.github.com/repos/Weab-chan/freedreno_turnip-CI/releases": [
+    {
+      "name": "Turnip - 25.3.0-devel - Oct 11, 2025",
+      "tag_name": "25.3.0-devel_bbdd688",
+      "assets": [
+        {
+          "name": "turnip_Oct-11-2025_bbdd688.zip",
+          "browser_download_url": "https://github.com/Weab-chan/freedreno_turnip-CI/releases/download/25.3.0-devel_bbdd688/turnip_Oct-11-2025_bbdd688.zip"
+        },
+        {
+          "name": "turnip_Oct-11-2025_bbdd688_patched.zip",
+          "browser_download_url": "https://github.com/Weab-chan/freedreno_turnip-CI/releases/download/25.3.0-devel_bbdd688/turnip_Oct-11-2025_bbdd688_patched.zip"
+        },
+        {
+          "name": "turnip_Oct-12-2025_bbdd688_8g2_ui_glitch.zip",
+          "browser_download_url": "https://github.com/Weab-chan/freedreno_turnip-CI/releases/download/25.3.0-devel_bbdd688/turnip_Oct-12-2025_bbdd688_8g2_ui_glitch.zip"
+        }
+      ]
+    }
+  ]
+}

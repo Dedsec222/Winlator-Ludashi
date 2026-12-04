@@ -172,6 +172,25 @@ public abstract class TarCompressorUtils {
         }
     }
 
+    /** Progress measures compressed APK asset bytes consumed, not a network download. */
+    public static boolean extractAssetWithProgress(Type type, Context context, String assetFile,
+                                                    File destination, OnExtractProgressListener listener) {
+        try (InputStream asset = context.getAssets().open(assetFile)) {
+            long total = -1;
+            try (AssetFileDescriptor descriptor = context.getAssets().openFd(assetFile)) {
+                total = descriptor.getLength();
+            } catch (IOException ignored) {
+                // Android AssetInputStream.available() reports remaining asset bytes.
+                total = asset.available();
+            }
+            InputStream input = listener == null ? asset : new ProgressInputStream(asset, total, listener);
+            return extract(type, input, destination, null);
+        } catch (IOException error) {
+            android.util.Log.e("TarCompressorUtils", "Unable to extract asset " + assetFile, error);
+            return false;
+        }
+    }
+
     public static boolean extract(Type type, Context context, Uri source, File destination) {
         return extract(type, context, source, destination, null);
     }
