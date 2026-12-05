@@ -1,0 +1,37 @@
+name: ALIEN V3 Reloaded independent D3D12 probe
+on:
+  push:
+    branches: [alien-v3-reloaded]
+    paths: ['tools/alien-v3/**', '.github/workflows/alien-v3-probe.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: windows-2025
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile x64 standalone probe
+        shell: cmd
+        run: |
+          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath`) do set "VSROOT=%%i"
+          call "%VSROOT%\VC\Auxiliary\Build\vcvars64.bat"
+          if errorlevel 1 exit /b 1
+          mkdir out
+          cl /nologo /EHsc /O2 /MT /Fe:out\alien-v3-probe.exe tools\alien-v3\probe.cpp d3d12.lib dxgi.lib d3dcompiler.lib user32.lib
+          if errorlevel 1 exit /b 1
+      - name: Validate compute and graphics output using Windows WARP
+        shell: pwsh
+        run: |
+          & ./out/alien-v3-probe.exe --warp --offscreen
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Select-String -Quiet -Path out/alien-v3-probe.log -Pattern 'PASS: compute and graphics readback')) { exit 1 }
+      - name: Record binary digest
+        shell: pwsh
+        run: (Get-FileHash out/alien-v3-probe.exe -Algorithm SHA256).Hash | Set-Content out/SHA256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-V3-D3D12-probe
+          path: out/
+          if-no-files-found: error
