@@ -1,0 +1,3 @@
+# Turnip V3 scope
+
+Pinned V1 Mesa and recipe; no V2 KGSL recovery change, no new GPU feature overrides, no synchronization or command skipping. Reuses the in-memory lookup hash during successful disk cache restore and raw-object upgrade. Mesa's deserializer already asserts identical key bytes and sizes. Debug assertions verify the reused hash; release builds avoid recomputing it. Disk cache keys and object equality remain unchanged, but Mesa driver build identity may invalidate driver cache entries normally; do not override it. This is a limited CPU-side cache optimization, not a shader execution speed claim. Mesa explicitly rejects unsupported LTO builds; no LTO is forced. CI validates the ARM64 ELF, exports and archive; Android benchmark is still required.
