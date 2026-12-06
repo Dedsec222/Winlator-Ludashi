@@ -21,17 +21,25 @@ public class AlienGta6ProfileTest {
         assertEquals(1, AlienGta6Profile.workerCount("0", 9000, 8));
         assertEquals(1, AlienGta6Profile.workerCount("auto", 9000, 2));
     }
-    @Test public void preservesExplicitOverridesAndWaits() {
-        String a = AlienGta6Profile.darnerArguments(" --set DARNER_PRELOAD_JOBS=1", 3);
+    @Test public void leavesUpstreamDefaultsAndPreservesOverrides() {
+        assertEquals(" play", AlienGta6Profile.darnerArguments(" play", 0, k -> ""));
+        String a = AlienGta6Profile.darnerArguments(" --set \"DARNER_PRELOAD_JOBS=1\"", 3, k -> "");
         assertFalse(a.contains("DARNER_PRELOAD_JOBS=3"));
         assertTrue(a.contains("DARNER_PIPELINE_WORKERS=3"));
-        assertTrue(a.contains("DARNER_PIPELINE_WAIT_ALL=1"));
-        assertTrue(a.contains("DARNER_PIPELINE_COMPUTE_WAIT=1"));
+        assertFalse(a.contains("DARNER_PIPELINE_WAIT_ALL"));
+        assertFalse(a.contains("DARNER_MEMORY_FLOOR_MB"));
+        String b = AlienGta6Profile.darnerArguments(" --set=VICTORY_PIPELINE_WORKERS=2", 3,
+                k -> k.equals("DARNER_PIPELINE_WAIT_ALL") ? "0" : "");
+        assertFalse(b.contains("DARNER_PIPELINE_WORKERS=3"));
+        assertTrue(b.contains("DARNER_PIPELINE_WAIT_ALL=0"));
+        assertEquals("", AlienGta6Profile.darnerArguments("", 0, k -> "1 & bad"));
     }
     @Test public void preservesMemoryOrdering() {
         assertEquals("1", AlienGta6Profile.fexOptions().get("FEX_TSOENABLED"));
         assertEquals("1", AlienGta6Profile.fexOptions().get("FEX_VECTORTSOENABLED"));
         assertEquals("mtrack", AlienGta6Profile.fexOptions().get("FEX_SMCCHECKS"));
         assertFalse(AlienGta6Profile.fexOptions().containsKey("FEX_HOSTFEATURES"));
+        assertFalse(AlienGta6Profile.fexOptions().containsKey("FEX_DISABLEL2CACHE"));
+        assertFalse(AlienGta6Profile.fexOptions().containsKey("FEX_DYNAMICL1CACHE"));
     }
 }

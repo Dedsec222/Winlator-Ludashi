@@ -3682,10 +3682,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
                             getSystemService(android.content.Context.ACTIVITY_SERVICE);
                     android.app.ActivityManager.MemoryInfo memory = new android.app.ActivityManager.MemoryInfo();
                     if (manager != null) manager.getMemoryInfo(memory);
-                    int workers = com.winlator.cmod.core.AlienGta6Profile.workerCount(
-                            alienVars.get("ALIEN_PIPELINE_WORKERS"),
-                            memory.availMem / (1024L * 1024L), Runtime.getRuntime().availableProcessors());
-                    execArgs = com.winlator.cmod.core.AlienGta6Profile.darnerArguments(execArgs, workers);
+                    // No launcher-imposed worker count unless explicitly requested.
+                    int workers = alienVars.has("ALIEN_PIPELINE_WORKERS")
+                            ? com.winlator.cmod.core.AlienGta6Profile.workerCount(
+                                alienVars.get("ALIEN_PIPELINE_WORKERS"),
+                                memory.availMem / (1024L * 1024L), Runtime.getRuntime().availableProcessors())
+                            : 0;
+                    execArgs = com.winlator.cmod.core.AlienGta6Profile.darnerArguments(execArgs, workers, alienVars::get);
                 }
                 args += "/dir " + StringUtils.escapeDOSPath(exeDir) + " \"" + filename + "\"" + execArgs;
             }

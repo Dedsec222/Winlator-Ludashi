@@ -1,0 +1,303 @@
+name: ALIEN Wine V3 ARM64EC
+# Android build recipe adapted from AndreVto/proton-wine, proton_11.0.
+# ALIEN 12.0 is the project version, not an upstream Wine version.
+on:
+  push:
+    branches: [alien-v3-reloaded]
+    paths: ['.github/workflows/alien-wine-v3.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      matrix:
+        arch: [aarch64]
+      fail-fast: false
+    
+    steps:
+      - name: Free up disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /opt/ghc
+          sudo rm -rf /usr/local/share/boost
+          sudo rm -rf "$AGENT_TOOLSDIRECTORY"
+          df -h
+      
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          repository: AndreVto/proton-wine
+          ref: d923a16729f6f2e03973239dce07c4cba94c1d5d
+          persist-credentials: false
+          submodules: recursive
+      
+      - name: Set up build environment
+        run: |
+          sudo dpkg --add-architecture i386
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            git \
+            wget \
+            curl \
+            unzip \
+            flex \
+            bison \
+            gettext \
+            autoconf \
+            automake \
+            libtool \
+            pkg-config \
+            mingw-w64 \
+            gcc-multilib \
+            g++-multilib \
+            libfreetype6-dev \
+            libfreetype6-dev:i386 \
+            libpng-dev \
+            libpng-dev:i386 \
+            zlib1g-dev \
+            zlib1g-dev:i386
+      
+      - name: Download and extract termuxfs for ${{ matrix.arch }}
+        run: |
+          mkdir -p $HOME/termuxfs/${{ matrix.arch }}
+          cd $HOME/termuxfs/${{ matrix.arch }}
+          wget https://github.com/GameNative/termux-on-gha/releases/download/build-20260218/termuxfs-${{ matrix.arch }}.tar
+          tar -xf termuxfs-${{ matrix.arch }}.tar
+          ls -la $HOME/termuxfs/${{ matrix.arch }}/
+      
+      - name: Cache Android NDK
+        id: cache-ndk
+        uses: actions/cache@v4
+        with:
+          path: ~/Android/Sdk/ndk/27.3.13750724
+          key: android-ndk-r27d
+      
+      - name: Set up Android NDK
+        if: steps.cache-ndk.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p $HOME/Android/Sdk/ndk
+          cd $HOME/Android/Sdk/ndk
+          wget https://dl.google.com/android/repository/android-ndk-r27d-linux.zip
+          unzip -q android-ndk-r27d-linux.zip
+          mv android-ndk-r27d 27.3.13750724
+      
+      - name: Cache LLVM MinGW toolchain
+        id: cache-llvm-mingw
+        uses: actions/cache@v4
+        with:
+          path: ~/toolchains/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64
+          key: bylaws-llvm-mingw-20250920
+      
+      - name: Set up LLVM MinGW toolchain
+        if: steps.cache-llvm-mingw.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p $HOME/toolchains
+          cd $HOME/toolchains
+          wget https://github.com/bylaws/llvm-mingw/releases/download/20250920/llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+          tar -xf llvm-mingw-20250920-ucrt-ubuntu-22.04-x86_64.tar.xz
+      
+      - name: Apply ALIEN WineVulkan diagnostic patch
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import json
+          p = Path('dlls/winevulkan/make_vulkan')
+          s = p.read_text()
+          old = '            body += "    assert(!status && ' + chr(92) + '"{0}' + chr(92) + '");' + chr(92) + 'n".format(self.name)'
+          assert s.count(old) == 1, 'Wine generator has changed; refusing to patch'
+          names = ('vkCreateComputePipelines', 'vkCreateGraphicsPipelines')
+          out = ['            if self.name in ' + repr(names) + ':']
+          for name in names:
+              out.append('                if self.name == ' + repr(name) + ':')
+              code = [
+                  '    if (status)',
+                  '    {',
+                  '        ERR("ALIEN ' + name + ' Unix call failure: NTSTATUS=%#lx count=%u\\n", (unsigned long)status, (unsigned int)createInfoCount);',
+                  '        ExitProcess(3);',
+                  '    }',
+                  '    TRACE("ALIEN ' + name + ' result=%d count=%u\\n", (int)params.result, (unsigned int)createInfoCount);',
+              ]
+              out.extend('                    body += ' + json.dumps(line + '\n') for line in code)
+          out.extend(['            else:', '    ' + old])
+          s = s.replace(old, '\n'.join(out), 1)
+          compile(s, str(p), 'exec')
+          p.write_text(s)
+          print('ALIEN pipeline diagnostic generator patched')
+          PY
+
+      - name: Autogen
+        run: |
+          bash build-scripts/build-step0-autogen.sh
+          grep -q 'ALIEN vkCreateComputePipelines Unix call failure' dlls/winevulkan/loader_thunks.c
+          grep -q 'ALIEN vkCreateGraphicsPipelines Unix call failure' dlls/winevulkan/loader_thunks.c
+          grep -q 'TRACE("ALIEN vkCreateGraphicsPipelines result=' dlls/winevulkan/loader_thunks.c
+          grep -q 'TRACE("ALIEN vkCreateComputePipelines result=' dlls/winevulkan/loader_thunks.c
+          ! grep -q 'ALIEN_VK_PIPELINE_TRACE' dlls/winevulkan/loader_thunks.c
+      
+      - name: Cache wine-tools
+        id: cache-wine-tools
+        uses: actions/cache@v4
+        with:
+          path: wine-tools
+          key: wine-tools-${{ hashFiles('configure.ac', 'configure') }}
+      
+      - name: Build wine-tools (step 0)
+        if: steps.cache-wine-tools.outputs.cache-hit != 'true'
+        run: |
+          bash build-scripts/build-step0.sh
+      
+      - name: Build sysvshm library for ${{ matrix.arch }}
+        if: matrix.arch == 'aarch64'
+        run: |
+          if [ "${{ matrix.arch }}" == "x86_64" ]; then
+            bash build-scripts/build-step-x86_64.sh --build-sysvshm
+          else
+            bash build-scripts/build-step-arm64ec.sh --build-sysvshm
+          fi
+      
+      - name: Configure build for ${{ matrix.arch }}
+        run: |
+          if [ "${{ matrix.arch }}" == "x86_64" ]; then
+            bash build-scripts/build-step-x86_64.sh --configure
+          else
+            bash build-scripts/build-step-arm64ec.sh --configure
+          fi
+      
+      - name: Build Proton for ${{ matrix.arch }}
+        run: |
+          if [ "${{ matrix.arch }}" == "x86_64" ]; then
+            bash build-scripts/build-step-x86_64.sh --build
+          else
+            bash build-scripts/build-step-arm64ec.sh --build
+          fi
+      
+      - name: Install Proton for ${{ matrix.arch }}
+        run: |
+          if [ "${{ matrix.arch }}" == "x86_64" ]; then
+            bash build-scripts/build-step-x86_64.sh --install
+          else
+            bash build-scripts/build-step-arm64ec.sh --install
+          fi
+      
+      - name: Download prefixPack.txz for ${{ matrix.arch }}
+        run: |
+          if [ "${{ matrix.arch }}" == "x86_64" ]; then
+            wget https://github.com/GameNative/bionic-prefix-files/raw/main/prefixPack-x86_64-11.txz -O $GITHUB_WORKSPACE/prefixPack.txz
+          else
+            wget https://github.com/GameNative/bionic-prefix-files/raw/main/prefixPack-arm64ec-11.txz -O $GITHUB_WORKSPACE/prefixPack.txz
+          fi
+      
+      - name: Generate profile.json files
+        run: |
+          if [ "${{ matrix.arch }}" == "x86_64" ]; then
+            ARCH_NAME="x86_64"
+          else
+            ARCH_NAME="arm64ec"
+          fi
+          
+          # Generate Proton profile.json
+          cat > $GITHUB_WORKSPACE/profile.json << EOF
+          {
+            "type": "Proton",
+            "versionName": "ALIEN-12.0-v3-${ARCH_NAME}",
+            "versionCode": 1,
+            "description": "ALIEN 12.0 V3; Proton 11.0 Android base; standard Wine pipeline tracing",
+            "files": [],
+            "wine": {
+              "binPath": "bin",
+              "libPath": "lib",
+              "prefixPack": "prefixPack.txz"
+            }
+          }
+          EOF
+          
+          # Generate Wine profile.json for Ludashi
+          cat > $GITHUB_WORKSPACE/profile-wine.json << EOF
+          {
+            "type": "Wine",
+            "versionName": "ALIEN-12.0-v3-${ARCH_NAME}",
+            "versionCode": 0,
+            "description": "ALIEN 12.0 V3; Proton 11.0 Android base; standard Wine pipeline tracing",
+            "files": [],
+            "wine": {
+              "binPath": "bin",
+              "libPath": "lib",
+              "prefixPack": "prefixPack.txz"
+            }
+          }
+          EOF
+      
+      - name: Package build artifacts
+        run: |
+          if [ "${{ matrix.arch }}" == "x86_64" ]; then
+            OUTPUT_DIR="$HOME/compiled-files-x86_64"
+            ARCH_NAME="x86_64"
+          else
+            OUTPUT_DIR="$HOME/compiled-files-aarch64"
+            ARCH_NAME="arm64ec"
+          fi
+          
+          cd $OUTPUT_DIR
+          
+          # Create Proton WCP - txz format
+          cp $GITHUB_WORKSPACE/prefixPack.txz .
+          cp $GITHUB_WORKSPACE/profile.json .
+          tar cJf alien-proton-12.0-v3-$ARCH_NAME.wcp bin lib share prefixPack.txz profile.json
+          mv alien-proton-12.0-v3-$ARCH_NAME.wcp $GITHUB_WORKSPACE/
+          
+          # Create Wine WCP for CMOD & Ludashi - wcp.xz format
+          cp $GITHUB_WORKSPACE/profile-wine.json profile.json
+          tar cJf alien-wine-12.0-v3-$ARCH_NAME.wcp.xz bin lib share prefixPack.txz profile.json
+          mv alien-wine-12.0-v3-$ARCH_NAME.wcp.xz $GITHUB_WORKSPACE/
+      
+      - name: Check compiled runtime and prepare corresponding source
+        run: |
+          set -euo pipefail
+          ROOT="$HOME/compiled-files-aarch64"
+          test -e "$ROOT/bin/wine"
+          test -n "$(find "$ROOT/lib" -name winevulkan.dll -type f -print -quit)"
+          test -n "$(find "$ROOT/lib" -name winevulkan.so -type f -print -quit)"
+          tar -tJf alien-wine-12.0-v3-arm64ec.wcp.xz > alien-package-contents.txt
+          sha256sum alien-*.wcp* > SHA256SUMS
+          git diff --binary HEAD > alien-wine-source.patch
+          git archive --format=tar.gz --output=alien-wine-upstream-source.tar.gz HEAD
+          git rev-parse HEAD > alien-upstream-commit.txt
+
+      - name: Upload source and checksums
+        uses: actions/upload-artifact@v4
+        with:
+          name: alien-corresponding-source
+          path: |
+            alien-wine-source.patch
+            alien-wine-upstream-source.tar.gz
+            alien-upstream-commit.txt
+            alien-package-contents.txt
+            SHA256SUMS
+
+      - name: Upload build artifacts
+        run: |
+          if [ "${{ matrix.arch }}" == "x86_64" ]; then
+            ARCH_NAME="x86_64"
+          else
+            ARCH_NAME="arm64ec"
+          fi
+          echo "ARCH_NAME=$ARCH_NAME" >> $GITHUB_ENV
+      
+      - name: Upload Proton build artifacts for ${{ matrix.arch }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: alien-v3-proton-${{ env.ARCH_NAME }}
+          path: alien-proton-12.0-v3-${{ env.ARCH_NAME }}.wcp
+          retention-days: 30
+      
+      - name: Upload Wine build artifacts for ${{ matrix.arch }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: alien-v3-wine-${{ env.ARCH_NAME }}
+          path: alien-wine-12.0-v3-${{ env.ARCH_NAME }}.wcp.xz
+          retention-days: 30
+  

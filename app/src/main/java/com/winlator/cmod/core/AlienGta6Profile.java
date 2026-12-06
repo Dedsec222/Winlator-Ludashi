@@ -16,8 +16,6 @@ public final class AlienGta6Profile {
         result.put("FEX_X87REDUCEDPRECISION", "0");
         result.put("FEX_SMCCHECKS", "mtrack");
         result.put("FEX_MULTIBLOCK", "1");
-        result.put("FEX_DYNAMICL1CACHE", "1");
-        result.put("FEX_DISABLEL2CACHE", "1");
         return result;
     }
 
@@ -60,20 +58,36 @@ public final class AlienGta6Profile {
         return Math.max(1, Math.min(limit, desired));
     }
 
-    /** Explicit user --set values take precedence over generated defaults. */
-    public static String darnerArguments(String existing, int workers) {
+    /** Only explicit numeric/boolean tuning requests cross Darner's environment reset.
+     * Leave upstream scheduling, wait policy and memory defaults intact otherwise.
+     */
+    public static String darnerArguments(String existing, int workers,
+            java.util.function.Function<String, String> env) {
         String args = existing == null ? "" : existing;
-        Map<String, String> defaults = new LinkedHashMap<>();
-        defaults.put("DARNER_PRELOAD_JOBS", Integer.toString(Math.max(1, Math.min(4, workers))));
-        defaults.put("DARNER_PIPELINE_WORKERS", Integer.toString(Math.max(1, Math.min(4, workers))));
-        defaults.put("DARNER_PIPELINE_WAIT_ALL", "1");
-        defaults.put("DARNER_PIPELINE_COMPUTE_WAIT", "1");
-        defaults.put("DARNER_ROOT_CACHE", "1");
-        defaults.put("DARNER_COMPILE_MEMORY", "1");
-        defaults.put("DARNER_MEMORY_FLOOR_MB", "2048");
+        Map<String, String> requested = new LinkedHashMap<>();
+        if (workers > 0) {
+            requested.put("DARNER_PRELOAD_JOBS", Integer.toString(workers));
+            requested.put("DARNER_PIPELINE_WORKERS", Integer.toString(workers));
+        }
+        for (String key : new String[]{"DARNER_PRELOAD_JOBS", "DARNER_PIPELINE_WORKERS",
+                "DARNER_PIPELINE_WAIT_ALL", "DARNER_PIPELINE_COMPUTE_WAIT",
+                "DARNER_ROOT_CACHE", "DARNER_COMPILE_MEMORY", "DARNER_MEMORY_FLOOR_MB",
+                "DARNER_FIRST_START_PRELOAD"}) {
+            String value = env.apply(key);
+            if (value == null || !value.matches("[0-9]{1,5}")) continue;
+            int n = Integer.parseInt(value);
+            boolean worker = key.endsWith("_JOBS") || key.endsWith("_WORKERS");
+            boolean valid = worker ? n >= 1 && n <= 64 :
+                    key.endsWith("_MB") ? n >= 0 && n <= 32768 : n <= 1;
+            if (valid) requested.put(key, Integer.toString(n));
+        }
         StringBuilder result = new StringBuilder(args);
-        defaults.forEach((key, value) -> {
-            if (!args.contains(key + "=")) result.append(" --set ").append(key).append('=').append(value);
+        requested.forEach((key, value) -> {
+            String alias = key.replaceFirst("^DARNER_", "VICTORY_");
+            String pattern = "(?:^|\\s)--set(?:\\s+|=)[\"']?(?:"
+                    + key + "|" + alias + ")=";
+            if (!java.util.regex.Pattern.compile(pattern).matcher(args).find())
+                result.append(" --set ").append(key).append('=').append(value);
         });
         return result.toString();
     }
