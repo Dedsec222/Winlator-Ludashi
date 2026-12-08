@@ -1,0 +1,261 @@
+name: ALIEN IRON FIST V4 FEX
+on:
+  workflow_dispatch:
+  push:
+    tags: ['iron-fist-v4-build-*']
+permissions:
+  contents: read
+env:
+  BUILD_TYPE: Release
+  LLVM_MINGW_VERSION: '20260922'
+  CCACHE_DIR: ${{ github.workspace }}/.ccache
+  CCACHE_MAXSIZE: 500M
+  CMAKE_C_COMPILER_LAUNCHER: ccache
+  CMAKE_CXX_COMPILER_LAUNCHER: ccache
+
+jobs:
+  source:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      upstream_ref: ${{ steps.pick.outputs.upstream_ref }}
+      upstream_sha: ${{ steps.pick.outputs.upstream_sha }}
+      base: ${{ steps.pick.outputs.base }}
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        path: integration
+        persist-credentials: false
+    - uses: actions/checkout@v6
+      with:
+        repository: GameNative/FEX
+        ref: 1afd77deea6135c4f5985ffdf1cfec030918e7b2
+        path: gn
+        persist-credentials: false
+
+    - name: Pick upstream ref
+      id: pick
+      env:
+        INPUT_REF: 4f9c1f1e36443d22d7655477e34f51b95b685bf1
+      run: |
+        git clone --quiet --no-checkout https://github.com/FEX-Emu/FEX.git fex
+        cd fex
+        ref="$INPUT_REF"
+        if [[ "$GITHUB_REF" == refs/tags/gn-* ]]; then
+          # A release builds the upstream release the series is made for.
+          ref=$(tr -d '[:space:]' < ../gn/gamenative/UPSTREAM)
+        elif [ -z "$ref" ]; then
+          ref=$(git tag --list 'FEX-*' --sort=-v:refname | head -n1)
+        fi
+        sha=$(git rev-parse --verify "$ref^{commit}")
+        base=$(git describe --tags --match 'FEX-*' --abbrev=0 "$sha" | sed 's/^FEX-//')
+        echo "upstream_ref=$ref" >> $GITHUB_OUTPUT
+        echo "upstream_sha=$sha" >> $GITHUB_OUTPUT
+        echo "base=$base" >> $GITHUB_OUTPUT
+        echo "Building $ref ($sha), release base $base"
+
+    - name: Apply GameNative patches
+      run: |
+        cd fex
+        git checkout --quiet "${{ steps.pick.outputs.upstream_sha }}"
+        git config user.name gamenative-ci
+        git config user.email ci@gamenative.app
+        ../gn/gamenative/apply.sh ../gn/gamenative
+        git log --oneline "${{ steps.pick.outputs.upstream_sha }}..HEAD"
+
+    - name: Apply V3 lookup optimizations after GameNative patches
+      run: |
+        python3 integration/.github/scripts/alien-fex-v3.py fex
+        python3 integration/.github/scripts/alien-iron-fist-v4-fex.py fex
+        git -C fex diff --check
+        git -C fex add FEXCore/Source/Interface/Core/LookupCache.h FEXCore/Source/Interface/Core/LookupCache.cpp
+        git -C fex commit -m "ALIEN V4 lookup-cache and invalidation optimization"
+    - name: Pack patched source
+      run: |
+        cd fex
+        git submodule sync --recursive
+        for m in External/fex-posixtest-bins External/fex-gvisor-tests-bins External/fex-gcc-target-tests-bins; do
+          git config submodule.$m.update none
+        done
+        git submodule update --init --depth 1
+        cd ..
+        tar --exclude='fex/.git/objects/pack/*.idx' -cf source.tar fex
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: source
+        path: source.tar
+        retention-days: 14
+        compression-level: 1
+
+  build:
+    needs: source
+    runs-on: ubuntu-24.04-arm
+    strategy:
+      matrix:
+        target: [wow64, arm64ec]
+      fail-fast: false
+    steps:
+    - uses: actions/download-artifact@v7
+      with:
+        name: source
+
+    - name: Unpack source
+      run: tar -xf source.tar
+
+    - name: Install packages
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y ninja-build ccache cmake python3
+
+    - name: Cache llvm-mingw
+      id: llvm-mingw-cache
+      uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/llvm-mingw
+        key: llvm-mingw-${{ env.LLVM_MINGW_VERSION }}-ubuntu-22.04-aarch64
+
+    - name: Download llvm-mingw
+      if: steps.llvm-mingw-cache.outputs.cache-hit != 'true'
+      run: |
+        mkdir -p "$RUNNER_TEMP/llvm-mingw"
+        curl -fsSL "https://github.com/mstorsjo/llvm-mingw/releases/download/${LLVM_MINGW_VERSION}/llvm-mingw-${LLVM_MINGW_VERSION}-ucrt-ubuntu-22.04-aarch64.tar.xz" \
+          | tar -xJ --strip-components=1 -C "$RUNNER_TEMP/llvm-mingw"
+
+    - name: Add llvm-mingw to PATH
+      run: echo "$RUNNER_TEMP/llvm-mingw/bin" >> $GITHUB_PATH
+
+    - name: Cache ccache
+      uses: actions/cache@v4
+      with:
+        path: ${{ env.CCACHE_DIR }}
+        key: ccache-fex-${{ matrix.target }}-${{ needs.source.outputs.upstream_sha }}-${{ github.sha }}
+        restore-keys: |
+          ccache-fex-${{ matrix.target }}-${{ needs.source.outputs.upstream_sha }}-
+          ccache-fex-${{ matrix.target }}-
+
+    - name: Configure CMake
+      working-directory: fex
+      run: |
+        case "${{ matrix.target }}" in
+          wow64) _cc=aarch64 ;;
+          arm64ec) _cc=arm64ec ;;
+        esac
+        cmake -S . -B build -DCMAKE_BUILD_TYPE=$BUILD_TYPE -DCMAKE_TOOLCHAIN_FILE=Data/CMake/toolchain_mingw.cmake \
+          -DMINGW_TRIPLE=${_cc}-w64-mingw32 -DCMAKE_INSTALL_LIBDIR=/usr/lib/wine/aarch64-windows -G Ninja \
+          -DENABLE_LTO=False -DENABLE_ASSERTIONS=False -DENABLE_JEMALLOC_GLIBC_ALLOC=False \
+          -DBUILD_TESTING=False -DCMAKE_INSTALL_PREFIX=/usr -DTUNE_ARCH=generic -DTUNE_CPU=none -DRANGES_NATIVE=OFF
+
+    - name: Build
+      working-directory: fex
+      run: cmake --build build
+
+    - name: Install
+      working-directory: fex
+      run: |
+        DESTDIR="$PWD"/install cmake --build build -t install
+        cp build/Bin/FEXOfflineCompiler*.exe install/usr/lib/wine/aarch64-windows/
+
+    - name: ccache stats
+      run: ccache -s
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: dll-${{ matrix.target }}
+        path: |
+          fex/install/usr/lib/wine/aarch64-windows/lib*.dll
+          fex/install/usr/lib/wine/aarch64-windows/FEXOfflineCompiler*.exe
+        if-no-files-found: error
+        retention-days: 7
+
+  package:
+    needs: [source, build]
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: read
+    steps:
+    - uses: actions/checkout@v6
+      with:
+        repository: GameNative/FEX
+        ref: 1afd77deea6135c4f5985ffdf1cfec030918e7b2
+        persist-credentials: false
+
+    - name: Compute version
+      id: version
+      env:
+        VARIANT: alien-iron-fist-v4
+        BASE: ${{ needs.source.outputs.base }}
+      run: |
+        series=$(cat gamenative/SERIES_VERSION)
+        sha=$(git rev-parse --short=7 HEAD)
+        variant=$(echo "$VARIANT" | tr -c 'A-Za-z0-9._\n' '-')
+        if [[ "$GITHUB_REF" == refs/tags/gn-* ]]; then
+          if [ "${GITHUB_REF#refs/tags/gn-}" != "$series" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match SERIES_VERSION $series"
+            exit 1
+          fi
+          # A release keeps the line of its upstream release without the point release
+          # (FEX-2611.1 -> 2611-gn), so the manifest id reads 2611-gn-<series>.
+          name="${BASE%%.*}-gn"
+          code=$series
+        else
+          name="$BASE-gn$series${variant:+-$variant}-$sha"
+          code=4
+        fi
+        echo "version_name=$name" >> $GITHUB_OUTPUT
+        echo "version_code=$code" >> $GITHUB_OUTPUT
+
+    - uses: actions/download-artifact@v7
+      with:
+        pattern: dll-*
+        merge-multiple: true
+        path: dlls
+
+    - name: Assemble package
+      env:
+        VERSION_NAME: ${{ steps.version.outputs.version_name }}
+        VERSION_CODE: ${{ steps.version.outputs.version_code }}
+        UPSTREAM: ${{ needs.source.outputs.upstream_ref }} ${{ needs.source.outputs.upstream_sha }}
+      run: |
+        mkdir -p pkg/system32
+        cp dlls/libarm64ecfex.dll dlls/libwow64fex.dll pkg/system32/
+        cp dlls/FEXOfflineCompiler64.exe dlls/FEXOfflineCompiler32.exe pkg/system32/
+        patches=$(grep -c -v -e '^#' -e '^$' gamenative/series)
+        cat > pkg/profile.json <<JSON
+        {
+          "type": "FEXCore",
+          "versionName": "$VERSION_NAME",
+          "versionCode": $VERSION_CODE,
+          "description": "FEXCore $UPSTREAM + $patches GameNative patches + V4 lookup cache and invalidation optimizations",
+          "files": [
+            {
+              "source": "system32/libarm64ecfex.dll",
+              "target": "\${system32}/libarm64ecfex.dll"
+            },
+            {
+              "source": "system32/libwow64fex.dll",
+              "target": "\${system32}/libwow64fex.dll"
+            },
+            {
+              "source": "system32/FEXOfflineCompiler64.exe",
+              "target": "\${system32}/FEXOfflineCompiler64.exe"
+            },
+            {
+              "source": "system32/FEXOfflineCompiler32.exe",
+              "target": "\${system32}/FEXOfflineCompiler32.exe"
+            }
+          ]
+        }
+        JSON
+        python3 -m json.tool pkg/profile.json
+        tar --format=ustar -cJf "FEXCore-$VERSION_NAME-$VERSION_CODE.wcp" -C pkg profile.json system32
+        tar -tvJf "FEXCore-$VERSION_NAME-$VERSION_CODE.wcp"
+        sha256sum "FEXCore-$VERSION_NAME-$VERSION_CODE.wcp" | tee "FEXCore-$VERSION_NAME-$VERSION_CODE.wcp.sha256"
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: FEXCore-${{ steps.version.outputs.version_name }}-${{ steps.version.outputs.version_code }}
+        path: |
+          FEXCore-${{ steps.version.outputs.version_name }}-${{ steps.version.outputs.version_code }}.wcp
+          FEXCore-${{ steps.version.outputs.version_name }}-${{ steps.version.outputs.version_code }}.wcp.sha256
+        if-no-files-found: error
+        compression-level: 0
