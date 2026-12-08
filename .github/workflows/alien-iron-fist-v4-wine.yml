@@ -144,6 +144,25 @@ jobs:
           grep -q 'TRACE("ALIEN vkCreateGraphicsPipelines result=' dlls/winevulkan/loader_thunks.c
           grep -q 'TRACE("ALIEN vkCreateComputePipelines result=' dlls/winevulkan/loader_thunks.c
           ! grep -q 'ALIEN_VK_PIPELINE_TRACE' dlls/winevulkan/loader_thunks.c
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          s=Path("dlls/winevulkan/loader_thunks.c").read_text()
+          for category in ("device", "phys_dev", "instance"):
+              table=re.search(r"vk_"+category+r"_dispatch_table\[\]\s*=\s*\{(.*?)\};",s,re.S)
+              assert table, category
+              names=re.findall(r'\{\s*"([^"]+)"',table.group(1))
+              assert names and names==sorted(set(names)), category
+              for name in names+["", "vkNotARealFunction", "zzzz"]:
+                  lo,hi=0,len(names)
+                  while lo<hi:
+                      i=lo+(hi-lo)//2
+                      if names[i]<name: lo=i+1
+                      elif names[i]>name: hi=i
+                      else: lo=i; break
+                  assert (lo<len(names) and names[lo]==name)==(name in names)
+              print(category, len(names), "lookup checks passed")
+          PY
       
       - name: Cache wine-tools
         id: cache-wine-tools
