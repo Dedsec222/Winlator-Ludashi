@@ -1,0 +1,90 @@
+name: ALIEN IRON FIST V4 Box64
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        variant: [control, hash, o2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: integration
+          ref: 0747228026cc0999665d752b86161b2c1153773d
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: Pipetto-crypto/box64
+          ref: f1c8106614daf79c75eeb3929c094c4468b8ef1d
+          path: source
+          submodules: recursive
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build python3 xz-utils unzip
+          wget -q https://dl.google.com/android/repository/android-ndk-r26b-linux.zip
+          unzip -q android-ndk-r26b-linux.zip
+      - name: Apply and compile isolated variant
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          if [ "$VARIANT" != control ]; then
+            python3 integration/.github/scripts/alien-iron-fist-v4-box64.py source
+          fi
+          if [ "$VARIANT" = o2 ]; then
+            python3 - <<'PY'
+          from pathlib import Path
+          p=Path("source/CMakeLists.txt")
+          s=p.read_text()
+          for lang in ("C", "CXX"):
+              old=f'set(CMAKE_{lang}_FLAGS_RELEASE "-O1")'
+              assert s.count(old)==1
+              s=s.replace(old,old.replace("-O1","-O2"))
+          p.write_text(s)
+          PY
+          fi
+          ndk="$PWD/android-ndk-r26b/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          cmake -S source -B build -G Ninja \
+            -DCMAKE_C_COMPILER="$ndk/aarch64-linux-android31-clang" \
+            -DCMAKE_CXX_COMPILER="$ndk/aarch64-linux-android31-clang++" \
+            -DANDROID=1 -DBIONIC=1 -DARM_DYNAREC=1 -DBAD_SIGNAL=1 \
+            -DTERMUX=0 -DHAVE_TRACE=0 -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel 2
+          mkdir -p output pkg
+          test -s build/box64
+          readelf -h build/box64 > output/elf-header.txt
+          grep -q AArch64 output/elf-header.txt
+          readelf -d build/box64 > output/elf-dynamic.txt
+          grep -E 'NEEDED.*\[libc\.so\]' output/elf-dynamic.txt
+          "$ndk/llvm-strip" build/box64
+          cp build/box64 pkg/
+          chmod 755 pkg/box64
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+          v=os.environ["VARIANT"]
+          Path("pkg/profile.json").write_text(json.dumps({
+              "type":"Box64","versionName":"alien-iron-fist-v4-"+v,
+              "versionCode":4,"description":"Pinned Bionic Box64 A/B build",
+              "files":[{"source":"box64","target":"${bindir}/box64"}]
+          },indent=2))
+          PY
+          tar --format=ustar -cJf "output/ALIEN-Box64-V4-${VARIANT}.wcp" -C pkg profile.json box64
+          tar -tJf "output/ALIEN-Box64-V4-${VARIANT}.wcp"
+          git -C source diff --check
+          git -C source diff --binary > output/ALIEN-source.patch
+          git -C source rev-parse HEAD > output/upstream-commit.txt
+          git -C source submodule status --recursive > output/upstream-submodules.txt
+          (cd output; sha256sum *.wcp > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Box64-V4-${{ matrix.variant }}
+          path: output/
+          if-no-files-found: error
