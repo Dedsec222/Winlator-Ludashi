@@ -3,7 +3,7 @@
 import sys, json, tarfile, io, hashlib, importlib.util
 from pathlib import Path
 kind, variant = sys.argv[1:3]
-if kind != "vkd3d" or variant not in {"control", "patched", "lto", "profile"}:
+if kind != "vkd3d" or variant not in {"control", "patched", "optimized", "lto", "profile"}:
     raise SystemExit("Unsupported IRON FIST build variant")
 source, build, out = map(Path, sys.argv[3:])
 spec = importlib.util.spec_from_file_location("validator", Path(__file__).with_name("alien-graphics-components.py"))
