@@ -1,0 +1,129 @@
+name: ALIEN IRON FIST V4 Turnip
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  turnip:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        variant: [safe, thinlto]
+    env:
+      VARIANT: ${{ matrix.variant }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: integration
+          persist-credentials: false
+      - name: Checkout audited Android Turnip build recipe
+        uses: actions/checkout@v4
+        with:
+          repository: StevenMXZ/Adreno-Tools-Drivers
+          path: recipe
+          ref: e0d2d9098bcc775fcc3b745dce90f7ff469c89e1
+          persist-credentials: false
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ninja-build unzip flex bison git perl python3-pip glslang-tools curl zip pkg-config python3-yaml
+          python3 -m pip install --break-system-packages meson mako
+      - name: Resolve immutable Mesa source revision
+        run: |
+          set -euo pipefail
+          # Pin the exact revision from the initial build log.
+          sha=64124d0257bd871af414b6c907c0a1b2862655e6
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          echo "MESA_COMMIT=$sha" >> "$GITHUB_ENV"
+      - name: Preserve V1 recipe and apply exact-key cache optimization
+        working-directory: recipe
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("build_turnip.sh")
+          s = p.read_text()
+          line = "    apply_patch a6xx/0001-tu-a6xx-disable-d32s8-lrz-fast-clear.patch\n"
+          assert s.count(line) == 1
+          s = s.replace(line, "", 1)
+          hook = "    apply_android_ndk_fixes\n    build_android"
+          assert s.count(hook) == 1
+          s = s.replace(hook, '    apply_android_ndk_fixes\n    python3 "$REPO_ROOT/../integration/.github/scripts/alien-turnip-v3.py" "$PWD"\n    git diff --check\n    build_android', 1)
+          import os
+          if os.environ['VARIANT'] == 'thinlto':
+              old = '-Dstrip=true'
+              assert s.count(old) == 1
+              s = s.replace(old, old + ' -Db_lto=true -Db_lto_mode=thin -Doptimization=3', 1)
+          p.write_text(s)
+          # Keep the A830 IR3 profile from forcing double threadsize. Do not
+          # change other GPU profiles or claim unsupported feature bits.
+          p = Path('patches/a8xx/restore_gen8_profiles.py')
+          s = p.read_text()
+          old = 'return (struct ir3_gpu_profile){75, 16, 12, true};'
+          assert s.count(old) == 2
+          p.write_text(s.replace(old, 'return (struct ir3_gpu_profile){75, 16, 12, false};'))
+          PY
+      - name: Build patched KGSL Android Vulkan driver
+        working-directory: recipe
+        run: bash build_turnip.sh
+      - name: Validate and package ALIEN driver
+        working-directory: recipe
+        run: |
+          set -euo pipefail
+          src=turnip_workdir/mesa
+          lib=turnip_workdir/install/lib/libvulkan_freedreno.so
+          test -s "$lib"
+          test "$(git -C "$src" rev-parse HEAD)" = "$MESA_COMMIT"
+          readelf -h "$lib" > driver-elf.txt
+          cat driver-elf.txt
+          grep -q 'AArch64' driver-elf.txt
+          readelf --dyn-syms --wide "$lib" > driver-symbols.txt
+          # Android HAL builds export HMI; desktop ICDs use vk_icdGetInstanceProcAddr.
+          grep -E ' (HMI|vk_icdGetInstanceProcAddr)(@[^ ]+)?$' driver-symbols.txt
+          test -s turnip_workdir/install/lib/meta.json
+          mkdir -p alien-driver alien-source
+          cp "$lib" alien-driver/
+          cp turnip_workdir/install/lib/meta.json alien-driver/
+          cp CREDITS.md LICENSE alien-source/
+          git archive --format=tar.gz --output="$PWD/alien-source/upstream-build-recipe.tar.gz" HEAD
+          git diff --binary HEAD > alien-source/build-recipe.patch
+          git -C "$src" archive --format=tar.gz --output="$PWD/alien-source/mesa-source.tar.gz" HEAD
+          git -C "$src" diff --binary HEAD > alien-source/mesa-applied.patch
+          cp ../integration/.github/scripts/alien-turnip-v3.py alien-source/
+          grep -Fq 'vk_pipeline_cache_insert_object_pre_hashed' "$src/src/vulkan/runtime/vk_pipeline_cache.c"
+          git -C "$src" ls-files --others --exclude-standard > alien-source/mesa-extra-files.txt
+          if [ -s alien-source/mesa-extra-files.txt ]; then
+            tar -C "$src" -czf alien-source/mesa-extra-files.tar.gz -T alien-source/mesa-extra-files.txt
+          fi
+          git rev-parse HEAD > alien-source/recipe-commit.txt
+          echo "$MESA_COMMIT" > alien-source/mesa-commit.txt
+          python3 - <<'PY'
+          import json, pathlib
+          p = pathlib.Path("alien-driver/meta.json")
+          m = json.loads(p.read_text())
+          original = m["name"]
+          import os
+          variant = os.environ["VARIANT"]
+          m["name"] = f"ALIEN IRON FIST Turnip V4 {variant}"
+          m["description"] = f"IRON FIST V4 {variant} build of {original}; A830 IR3 force-double-threadsize disabled; performance unverified. " + m.get("description", "")
+          m["packageVersion"] = f"ALIEN-4-{variant}"
+          p.write_text(json.dumps(m, indent=2) + "\n")
+          PY
+          (cd alien-driver && zip -q ../ALIEN-Turnip-V4-${VARIANT}.zip libvulkan_freedreno.so meta.json)
+          unzip -tq ALIEN-Turnip-V4-${VARIANT}.zip
+          sha256sum ALIEN-Turnip-V4-${VARIANT}.zip > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Turnip-V4-${{ matrix.variant }}
+          path: |
+            recipe/ALIEN-Turnip-V4-${{ matrix.variant }}.zip
+            recipe/SHA256SUMS
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ALIEN-Turnip-V4-${{ matrix.variant }}-corresponding-source
+          path: recipe/alien-source/
+          if-no-files-found: error
