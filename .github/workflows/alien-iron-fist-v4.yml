@@ -1,6 +1,8 @@
 name: ALIEN IRON FIST V4 D3D12
 on:
   workflow_dispatch:
+  push:
+    tags: ['iron-fist-v4-build-*']
 permissions:
   contents: read
 jobs:
