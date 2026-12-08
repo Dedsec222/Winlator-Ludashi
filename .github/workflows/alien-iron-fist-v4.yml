@@ -1,10 +1,5 @@
 name: ALIEN IRON FIST V4 D3D12
 on:
-  push:
-    branches: [alien-iron-fist-v4]
-    paths:
-      - '.github/workflows/alien-iron-fist-v4.yml'
-      - '.github/scripts/alien-iron-fist-v4-pack.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -17,7 +12,7 @@ jobs:
       fail-fast: false
       max-parallel: 2
       matrix:
-        variant: [control, patched, lto, profile]
+        variant: [control, patched, optimized, lto, profile]
     steps:
       - name: Install build dependencies
         run: |
@@ -44,13 +39,16 @@ jobs:
             python integration/.github/scripts/alien-graphics-source-patch.py vkd3d upstream
             python integration/.github/scripts/alien-vkd3d-v3.py upstream
           fi
+          case "$VARIANT" in
+            optimized|lto|profile) python integration/.github/scripts/alien-iron-fist-v4-vkd3d.py upstream ;;
+          esac
           git -C upstream diff --check
           git -C upstream diff --binary > output/ALIEN-source.patch
           git -C upstream rev-parse HEAD > output/upstream-commit.txt
           git -C upstream submodule status --recursive > output/upstream-submodules.txt
           dest="$PWD/compiled"
           case "$VARIANT" in
-            control|patched) set -- -Db_lto=false -Denable_profiling=false ;;
+            control|patched|optimized) set -- -Db_lto=false -Denable_profiling=false ;;
             lto) set -- -Db_lto=true -Denable_profiling=false ;;
             profile) set -- -Db_lto=false -Denable_profiling=true ;;
             *) exit 1 ;;
@@ -64,6 +62,7 @@ jobs:
           cd ..
           python integration/.github/scripts/alien-iron-fist-v4-pack.py vkd3d "$VARIANT" upstream compiled output
           cp integration/.github/scripts/alien-iron-fist-v4-pack.py output/
+          cp integration/.github/scripts/alien-iron-fist-v4-vkd3d.py output/
           (cd output; sha256sum *.wcp > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
